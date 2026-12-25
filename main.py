@@ -40,18 +40,31 @@ def main():
     app.setApplicationDisplayName("素材整理助手")
     app.setFont(QFont(FONT))
     testing = "--self-test" in sys.argv
-    if not testing:
-        root = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
-        root.mkdir(parents=True, exist_ok=True)
-        lock = QLockFile(str(root / "app.lock"))
-        lock.setStaleLockTime(0)
-        if not lock.tryLock():
+    if testing:
+        with tempfile.TemporaryDirectory() as directory:
+            return run(app, Path(directory), testing=True)
+    root = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
+    return run(app, root)
+
+
+def run(app, root, testing=False):
+    root.mkdir(parents=True, exist_ok=True)
+    lock = QLockFile(str(root / "app.lock"))
+    lock.setStaleLockTime(0)
+    if not lock.tryLock(0):
+        if not testing:
             QMessageBox.information(
                 None, "素材整理助手", "无法取得运行锁，请确认素材整理助手是否已经打开。"
             )
-            return 1
-    scratch = tempfile.TemporaryDirectory() if testing else None
-    window = Window(testing or "--demo" in sys.argv, Path(scratch.name) if scratch else None)
+        return 1
+    try:
+        return run_window(app, root, testing)
+    finally:
+        lock.unlock()
+
+
+def run_window(app, root, testing):
+    window = Window(testing or "--demo" in sys.argv, root)
     window.show()
     if testing:
         self_test(app, window)
@@ -60,7 +73,6 @@ def main():
         window.close()
         for pool in window.jobs.workers.values():
             pool.shutdown(wait=True)
-        scratch.cleanup()
     return result
 
 

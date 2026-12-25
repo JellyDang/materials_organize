@@ -2,21 +2,23 @@
 
 在电脑上整理 OPPO 手机里的照片和视频。用 USB 连接手机，右侧选择待分类素材，中间查看大图或播放视频，点击左侧图集即可归类。移动成功后自动预览下一条。
 
-[下载 v0.1.0 预览版](https://github.com/JellyDang/materials_organize/releases/tag/v0.1.0) · [手机整理与快捷键](#手机整理) · [只读兼容性检测](#只读兼容性检测) · [从源码运行与构建](#从源码运行与构建)
+[下载 v0.1.1 预览版](https://github.com/JellyDang/materials_organize/releases/tag/v0.1.1) · [手机整理与快捷键](#手机整理) · [只读兼容性检测](#只读兼容性检测) · [从源码运行与构建](#从源码运行与构建)
 
 ![素材整理助手的演示工作台，左侧为目标图集，中间为预览，右侧为待分类素材](docs/workbench.png)
 
 ## 下载与启动
 
+**v0.1.1 修复了 v0.1.0 正常启动时因运行锁参数缺失导致的闪退。** 已下载旧版的用户请重新下载，退出旧版并使用新解压的应用。原有设置和整理记录保留。
+
 | 平台 | 应用包 | 解压后启动 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [Windows 便携包](https://github.com/JellyDang/materials_organize/releases/download/v0.1.0/MaterialsOrganize-Windows-x64.zip) | 完整解压到可写目录，双击 `launch_windows.cmd`。首次连接若缺少 ADB，先运行 `check_windows.cmd`，按提示安装或手动放入 Platform-Tools。 |
-| macOS · Apple 芯片 | [macOS ARM64 应用](https://github.com/JellyDang/materials_organize/releases/download/v0.1.0/MaterialsOrganize-macOS-arm64.zip) | 解压后将 `素材整理助手.app` 拖入「应用程序」并打开，已包含 ADB。 |
+| Windows 10 / 11 x64 | [Windows 便携包](https://github.com/JellyDang/materials_organize/releases/download/v0.1.1/MaterialsOrganize-Windows-x64.zip) | 完整解压到可写目录，双击 `launch_windows.cmd`。首次连接若缺少 ADB，先运行 `check_windows.cmd`，按提示安装或手动放入 Platform-Tools。 |
+| macOS · Apple 芯片 | [macOS ARM64 应用](https://github.com/JellyDang/materials_organize/releases/download/v0.1.1/MaterialsOrganize-macOS-arm64.zip) | 解压后将 `素材整理助手.app` 拖入「应用程序」并打开，已包含 ADB。 |
 
-两个应用包均无需另装 Python。可用 [SHA256SUMS.txt](https://github.com/JellyDang/materials_organize/releases/download/v0.1.0/SHA256SUMS.txt) 核对下载文件。Windows PowerShell 使用 `Get-FileHash .\MaterialsOrganize-Windows-x64.zip`，macOS 终端使用 `shasum -a 256 MaterialsOrganize-macOS-arm64.zip`。
+两个应用包均无需另装 Python。可用 [SHA256SUMS.txt](https://github.com/JellyDang/materials_organize/releases/download/v0.1.1/SHA256SUMS.txt) 核对下载文件。Windows PowerShell 使用 `Get-FileHash .\MaterialsOrganize-Windows-x64.zip`，macOS 终端使用 `shasum -a 256 MaterialsOrganize-macOS-arm64.zip`。
 
 > **预览版验证范围**
-> macOS 包已通过离线演示自测。Windows 包已检查压缩包和运行依赖，尚未在 Windows 上启动验证。应用未经发行签名及 macOS 公证，系统可能提示无法验证开发者。
+> macOS 包已验证正常启动和离线演示。Windows 包已检查压缩包和运行依赖，尚未在 Windows 上启动验证。应用未经发行签名及 macOS 公证，系统可能提示无法验证开发者。
 > OPPO 真机读写及 ColorOS 相册刷新仍待验证。**分类会移动手机上的原文件**，请先备份，用少量测试副本验证移动和撤销。
 
 ## 第一次使用
@@ -80,7 +82,7 @@ uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-以上命令在 macOS 运行。Windows 使用 `.venv\Scripts\python.exe` 替换 `.venv/bin/python`。去掉 `--demo` 即可进入正常连接页。`--self-test` 使用隔离的演示环境，自动测试预览、移动、视频播放和撤销后退出。
+以上命令在 macOS 运行。Windows 使用 `.venv\Scripts\python.exe` 替换 `.venv/bin/python`。去掉 `--demo` 即可进入正常连接页。`--self-test` 使用隔离的演示环境，自动测试运行锁、预览、移动、视频播放和撤销后退出。
 
 macOS 构建使用本机 CPU 架构，需在虚拟环境安装 PyInstaller，将官方 Platform-Tools 解压在 `.tools/` 后执行 `sh scripts/build_mac.sh`。Windows x64 便携包可在本机用 `python3 scripts/build_desktop_windows.py` 交叉组装，依赖 uv 下载 Windows 轮子和官方嵌入版 Python。更改依赖版本后使用空的 `.tools/winpkgs` 目录重建。应用未做发行签名或公证。
 

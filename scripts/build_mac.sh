@@ -17,3 +17,10 @@ iconutil -c icns build/Album.iconset -o build/Album.icns
   --add-binary '.tools/platform-tools/adb:platform-tools' \
   --add-data '.tools/platform-tools/NOTICE.txt:platform-tools' \
   --collect-submodules av --collect-all pillow_heif --exclude-module numpy main.py
+
+app="dist/素材整理助手.app"
+plutil -replace CFBundleShortVersionString -string "0.1.1" "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+"$app/Contents/MacOS/素材整理助手" --self-test
+ditto -c -k --norsrc --keepParent "$app" dist/MaterialsOrganize-macOS-arm64.zip
