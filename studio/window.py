@@ -1,0 +1,847 @@
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QInputDialog,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QSizePolicy,
+    QSlider,
+    QSplitter,
+    QStackedWidget,
+    QVBoxLayout,
+)
+
+from .actions import DesktopActions
+from .cache import Thumbnails
+from .library import DEMO, demo_library
+from .options import Preferences
+from .phone import Phone, detect
+from .preview import Stream, VideoBuffer, decode
+from .widgets import (
+    BLUE,
+    CENTER,
+    INK,
+    LOGO,
+    PHONE,
+    SOFT,
+    STYLE,
+    Photo,
+    Rail,
+    box,
+    button,
+    clock,
+    icon,
+    label,
+    line,
+    svg,
+)
+
+
+class Dispatch(QObject):
+    done = Signal(object, object, object)
+
+    def __init__(self):
+        super().__init__()
+        self.closed = False
+        self.workers = {
+            k: ThreadPoolExecutor(n)
+            for k, n in (("monitor", 1), ("device", 1), ("preview", 2), ("thumb", 2))
+        }
+        self.done.connect(self.finish, Qt.ConnectionType.QueuedConnection)
+
+    def submit(self, lane, work, callback):
+        def run():
+            try:
+                value, error = work(), None
+            except Exception as e:  # noqa: BLE001 - report worker failures to the UI
+                value, error = None, str(e) or "操作失败，请刷新后重试。"
+            if not self.closed:
+                self.done.emit(callback, value, error)
+
+        if not self.closed:
+            self.workers[lane].submit(run)
+
+    def finish(self, callback, value, error):
+        if not self.closed:
+            callback(value, error)
+
+    def close(self):
+        self.closed = True
+        for pool in self.workers.values():
+            pool.shutdown(wait=False, cancel_futures=True)
+
+
+class Window(QMainWindow, DesktopActions):
+    def __init__(self, demo=False, directory=None):
+        super().__init__()
+        self.setWindowTitle("素材整理助手")
+        self.setStyleSheet(STYLE)
+        self.setWindowIcon(QIcon(svg(LOGO, 64, 64, "0 0 40 40")))
+        self.setMinimumSize(740, 480)
+        self.jobs = Dispatch()
+        self.shortcuts = []
+        self.lib = self.stream = None
+        self.busy = self.polling = self.focused = False
+        self.failed = self.serial = None
+        self.session = self.count = self.mode = 0
+        self.desc = True
+        self.key = None
+        self.queue = []
+        self.cache, self.inflight = OrderedDict(), set()
+        self.data = directory or Path(
+            QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+        )
+        self.data.mkdir(parents=True, exist_ok=True)
+        self.opts = Preferences(self.data)
+        self.disk = Thumbnails(self.data, self.opts.disk)
+        self.save_audio = QTimer(self)
+        self.save_audio.setSingleShot(True)
+        self.save_audio.timeout.connect(self.opts.save)
+        self.browsing = None
+        self.buffer = None
+        self.pages = QStackedWidget()
+        self.setCentralWidget(self.pages)
+        self.build_wait()
+        self.build_work()
+        self.apply_playback()
+        self.setup_keys()
+        self.search.installEventFilter(self)
+        self.resize(1260, 800)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        self.timer.start(2000)
+        if demo:
+            self.demo()
+        else:
+            self.poll()
+
+    def build_wait(self):
+        self.waiting, col = box(False, 14, 26, "waiting")
+        self.pages.addWidget(self.waiting)
+        col.addStretch()
+        art = label("")
+        art.setPixmap(svg(PHONE, 240, 170, "0 0 240 170"))
+        col.addWidget(art, 0, CENTER)
+        self.title = label("连接你的 OPPO 手机", 26, INK, True)
+        col.addWidget(self.title, 0, CENTER)
+        self.connection = label("正在检查 USB 连接…", 14, SOFT)
+        self.connection.setFixedSize(620, 64)
+        self.connection.setWordWrap(True)
+        self.connection.setAlignment(CENTER)
+        col.addWidget(self.connection, 0, CENTER)
+        col.addSpacing(5)
+        row, r = box()
+        self.retry = button("重新检测", self.retry_poll, "reload", style="primary")
+        self.try_demo = button("体验演示", self.demo, "play", "仅操作内置示例，不连接手机")
+        r.addWidget(self.retry)
+        r.addWidget(self.try_demo)
+        r.addWidget(button("", self.settings, "gear", "设置"))
+        col.addWidget(row, 0, CENTER)
+        col.addStretch()
+        col.addWidget(label("素材整理助手    ·    仅在本机处理", 12, SOFT), 0, CENTER)
+
+    def build_work(self):
+        self.work, layout = box(False, 0, 0, "surface")
+        self.pages.addWidget(self.work)
+        self.header, h = box(True, 6, (16, 0, 13, 0))
+        self.header.setFixedHeight(70)
+        brand = label("")
+        brand.setPixmap(svg(LOGO, 36, 36, "0 0 40 40"))
+        h.addWidget(brand)
+        self.brand = label("素材整理", 18, INK, True)
+        h.addWidget(self.brand)
+        h.addStretch()
+        segment, sg = box(True, 2, 4, "bar")
+        self.tabs = []
+        for i, symbol in enumerate(["all", "image", "video"]):
+            tab = button("", lambda i=i: self.filter(i), style="tab")
+            tab.setCheckable(True)
+            tab.setProperty("symbol", symbol)
+            self.tabs.append(tab)
+            sg.addWidget(tab)
+        segment.setFixedHeight(42)
+        h.addWidget(segment)
+        h.addStretch()
+        self.undo = button("撤销", self.revert, "undo", "撤销上一次分类  Ctrl / ⌘ Z")
+        h.addWidget(self.undo)
+        h.addWidget(button("", self.reload, "reload", "重新扫描手机或重置演示"))
+        self.exit_demo = button("退出演示", self.disconnect, "exit")
+        h.addWidget(button("", self.settings, "gear", "设置"))
+        h.addWidget(self.exit_demo)
+        layout.addWidget(self.header)
+        layout.addWidget(line())
+        self.split = b = QSplitter(Qt.Orientation.Horizontal)
+        b.setHandleWidth(4)
+        b.setChildrenCollapsible(False)
+        layout.addWidget(b, 1)
+        self.left, l = box(False, 6, (0, 12, 0, 10))
+        b.addWidget(self.left)
+        head, a = box(True, 4, (16, 0, 12, 0))
+        a.addWidget(label("我的图集", 16, INK, True))
+        a.addStretch()
+        self.add_album = button("", self.create, "new", "新建图集  Ctrl / ⌘ N", "primary")
+        a.addWidget(self.add_album)
+        l.addWidget(head)
+        search, s = box(True, 0, (13, 5, 13, 4))
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜索图集")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self.albums)
+        self.search.setToolTip("按回车离开搜索框")
+        self.search.returnPressed.connect(self.search.clearFocus)
+        s.addWidget(self.search)
+        l.addWidget(search)
+        self.empty_albums = label("请新建或勾选图集", 13, SOFT)
+        l.addWidget(self.empty_albums, 0, CENTER)
+        self.alist = Rail(True, self.thumb, lambda row: self.assign(row[0]))
+        self.alist.menu.connect(self.album_menu)
+        self.alist.dropped.connect(self.reorder)
+        l.addWidget(self.alist, 1)
+        l.addWidget(line())
+        self.manage_btn = button("管理图集", self.manage, "settings", "选择手机上已经建好的图集")
+        l.addWidget(self.manage_btn)
+        self.back_btn = button("返回待分类", lambda: self.browse(), "prev", "结束浏览  Esc", "primary")
+        l.addWidget(self.back_btn)
+        self.middle, mid = box(False, 0, 0, "canvas")
+        b.addWidget(self.middle)
+        bar, t = box(True, 4, (15, 6, 10, 6))
+        self.name = label("", 13, "#e6ebf7", True)
+        self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        t.addWidget(self.name, 1)
+        self.tools = []
+        for glyph, fn, tip in [
+            ("minus", lambda: self.photo.zoom(0.8), "缩小"),
+            ("plus", lambda: self.photo.zoom(1.25), "放大"),
+            ("rotate", self.rotate, "旋转预览"),
+        ]:
+            btn = button("", fn, glyph, tip, "dark")
+            self.tools.append(btn)
+            t.addWidget(btn)
+        t.addWidget(button("", self.focus, "expand", "切换大图模式  F / Esc", "dark"))
+        mid.addWidget(bar)
+        self.stage = QStackedWidget()
+        self.photo, self.video = Photo(), QVideoWidget()
+        self.photo.double.connect(self.focus)
+        self.stage.addWidget(self.photo)
+        self.stage.addWidget(self.video)
+        mid.addWidget(self.stage, 1)
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.player.setAudioOutput(self.audio)
+        self.player.setVideoOutput(self.video)
+        self.player.setLoops(QMediaPlayer.Loops.Infinite)
+        self.player.positionChanged.connect(self.position)
+        self.player.durationChanged.connect(lambda d: self.seek.setRange(0, max(0, d)))
+        self.player.playbackStateChanged.connect(self.play_icon)
+        self.player.errorOccurred.connect(self.video_error)
+        self.video.videoSink().videoFrameChanged.connect(self.frame_ready)
+        self.transport, tr = box(True, 5, (8, 4, 8, 0))
+        self.play = button("", self.play_pause, "play", "播放 / 暂停  空格", "dark")
+        tr.addWidget(self.play)
+        self.seek = QSlider(Qt.Orientation.Horizontal)
+        self.seek.sliderMoved.connect(self.player.setPosition)
+        self.seek.sliderReleased.connect(lambda: self.player.setPosition(self.seek.value()))
+        tr.addWidget(self.seek, 1)
+        self.elapsed = label("00:00 / 00:00", 12, "#fff")
+        tr.addWidget(self.elapsed)
+        self.mute = button("", self.toggle_sound, "sound", "静音开关", "dark")
+        tr.addWidget(self.mute)
+        self.volume = QSlider(Qt.Orientation.Horizontal)
+        self.volume.setRange(0, 100)
+        self.volume.setFixedWidth(65)
+        self.volume.setAccessibleName("视频音量")
+        self.volume.valueChanged.connect(self.volume_changed)
+        tr.addWidget(self.volume)
+        self.speed = button("1×", self.rate, tip="切换播放倍速", style="dark")
+        tr.addWidget(self.speed)
+        mid.addWidget(self.transport)
+        nav, n = box(True, 10, (8, 10, 8, 12))
+        n.addStretch()
+        n.addWidget(button("", lambda: self.step(-1), "prev", "上一条  ←", "dark"))
+        self.index = label("", 13, "#e0e5ef")
+        n.addWidget(self.index)
+        n.addWidget(button("", lambda: self.step(1), "next", "下一条 / 跳过  →", "dark"))
+        n.addStretch()
+        mid.addWidget(nav)
+        self.right, r = box(False, 0, (0, 12, 0, 0))
+        b.addWidget(self.right)
+        rh, rt = box(True, 0, (14, 0, 8, 7))
+        self.rail_title = label("待分类", 15, INK, True)
+        rt.addWidget(self.rail_title)
+        rt.addStretch()
+        self.multi_btn = button(
+            "多选",
+            lambda: self.multi(not self.rail.multi),
+            tip="多选、Shift 连选或 Ctrl / ⌘ 点选",
+            style="link",
+        )
+        self.multi_btn.setCheckable(True)
+        rt.addWidget(self.multi_btn)
+        self.sortbtn = button("", self.sort, "up", "最新拍摄在前，点击反转")
+        rt.addWidget(self.sortbtn)
+        r.addWidget(rh)
+        self.batch_bar, batch = box(True, 0, (14, 0, 10, 4))
+        self.selection_count = label("", 12, BLUE, True)
+        batch.addWidget(self.selection_count)
+        batch.addStretch()
+        self.pick_all = button("全选", self.all_items, tip="全选当前筛选结果", style="link")
+        batch.addWidget(self.pick_all)
+        self.batch_bar.hide()
+        r.addWidget(self.batch_bar)
+        self.rail = Rail(False, self.thumb, None)
+        self.rail.picked.connect(self.pick)
+        r.addWidget(self.rail, 1)
+        self.left.setMinimumWidth(174)
+        self.right.setMinimumWidth(158)
+        self.middle.setMinimumWidth(384)
+        b.setStretchFactor(1, 1)
+        b.splitterMoved.connect(self.store_widths)
+        for i in [1, 2]:
+            b.handle(i).setToolTip("拖动调整栏宽")
+        layout.addWidget(line())
+        foot, f = box(True, 14, (15, 0, 15, 0))
+        foot.setFixedHeight(40)
+        self.tag = label("", 12, BLUE, True)
+        f.addWidget(self.tag)
+        self.status = label("", 13, SOFT)
+        self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        f.addWidget(self.status, 1)
+        self.progress = label("", 12, SOFT)
+        self.cancel_btn = button("停止批次", self.cancel_batch, style="link")
+        self.cancel_btn.hide()
+        f.addWidget(self.cancel_btn)
+        f.addWidget(self.progress)
+        layout.addWidget(foot)
+
+    def setup_keys(self):
+        for key, fn in [
+            ("Left", lambda: self.step(-1)),
+            ("Right", lambda: self.step(1)),
+            ("S", lambda: self.step(1)),
+            ("F", self.focus),
+            ("Space", self.play_pause),
+            ("Escape", self.escape),
+            ("Ctrl+N", self.create),
+            ("Ctrl+Z", self.revert),
+            ("Ctrl+A", self.all_items),
+        ]:
+            self.shortcut(key, fn)
+        for i in range(9):
+            self.shortcut(
+                str(i + 1),
+                lambda i=i: self.assign(self.lib.albums[i]) if i < len(self.lib.albums) else None,
+            )
+
+    def eventFilter(self, obj, event):
+        if obj is self.search and event.type() in (event.Type.FocusIn, event.Type.FocusOut):
+            for shortcut in self.shortcuts:
+                shortcut.setEnabled(event.type() == event.Type.FocusOut)
+        return super().eventFilter(obj, event)
+
+    def shortcut(self, key, action):
+        shortcut = QShortcut(QKeySequence(key), self)
+        self.shortcuts.append(shortcut)
+        shortcut.setAutoRepeat(False)
+        shortcut.activated.connect(
+            lambda: action() if self.lib and not self.busy and not self.search.hasFocus() else None
+        )
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not hasattr(self, "left"):
+            return
+        w = self.width()
+        self.layout_widths()
+        self.brand.setVisible(w >= 950)
+        self.undo.setText("撤销" if w >= 910 else "")
+        self.exit_demo.setText("退出演示" if w >= 900 else "退出")
+        self.tab_labels()
+
+    def tab_labels(self):
+        if not self.lib:
+            return
+        for i, (tab, text, count) in enumerate(zip(self.tabs, ["全部", "图片", "视频"], self.totals)):
+            tab.setChecked(i == self.mode)
+            tab.setText(text + (f"  {count:,}" if self.width() >= 1080 else ""))
+            tab.setToolTip(f"{text}  {count:,}")
+            tab.setAccessibleName(text)
+            tab.setIcon(icon(tab.property("symbol"), BLUE if i == self.mode else SOFT))
+
+    def note(self, msg):
+        self.status.setText(msg)
+        self.status.setToolTip(msg)
+
+    def retry_poll(self):
+        self.failed = None
+        self.poll()
+
+    def poll(self):
+        if (
+            self.polling
+            or self.busy
+            or QApplication.activeModalWidget()
+            or (self.lib and not self.lib.source)
+        ):
+            return
+        self.polling = True
+        session = self.session
+
+        def done(adb, error):
+            self.polling = False
+            if session != self.session or self.busy or QApplication.activeModalWidget():
+                return
+            if error:
+                if self.lib:
+                    self.disconnect()
+                self.failed = None
+                self.connection.setText(error)
+            elif adb.serial != self.serial and self.failed != adb.serial:
+                if self.lib:
+                    self.disconnect()
+                self.load(adb)
+
+        self.jobs.submit("monitor", detect, done)
+
+    def load(self, adb):
+        self.set_busy(True)
+        self.title.setText("正在读取手机相册")
+        self.connection.setText("正在获取图集、图片和视频信息，请保持手机连接。")
+        self.pages.setCurrentWidget(self.waiting)
+        self.stop_video()
+        self.session += 1
+
+        def ready(lib, error):
+            self.set_busy(False)
+            if error:
+                self.disconnect()
+                self.failed = adb.serial
+                self.connection.setText(error)
+                return
+            self.start(lib)
+
+        self.jobs.submit("device", lambda: Phone(adb).load(self.data / "library.sqlite"), ready)
+
+    def set_busy(self, busy):
+        self.busy = busy
+        self.retry.setEnabled(not busy)
+        self.try_demo.setEnabled(not busy)
+        self.header.setEnabled(not busy)
+        self.left.setEnabled(not busy)
+        self.right.setEnabled(not busy)
+
+    def disconnect(self):
+        if self.busy:
+            return
+        self.session += 1
+        self.stop_video()
+        self.buffer = self.browsing = None
+        self.lib = self.serial = self.failed = None
+        self.queue = []
+        self.key = None
+        self.cache.clear()
+        self.groups = {}
+        self.alist.rows.reset([])
+        self.rail.rows.reset([])
+        self.focused = False
+        self.search.clear()
+        self.photo.display(None)
+        self.pages.setCurrentWidget(self.waiting)
+        self.title.setText("连接你的 OPPO 手机")
+        self.connection.setText("请用数据线连接手机，打开 USB 调试并在手机上允许连接。")
+
+    def demo(self):
+        if not self.busy:
+            self.start(demo_library())
+
+    def start(self, lib):
+        self.session += 1
+        self.lib = lib
+        self.buffer = VideoBuffer(lib.source) if lib.source else None
+        self.browsing = None
+        self.groups = {}
+        self.cache.clear()
+        self.serial = lib.source.adb.serial if lib.source else None
+        self.stop_video()
+        self.exit_demo.setVisible(not lib.source)
+        self.tag.setText(lib.source.label[:22] if lib.source else "演示模式 · 本地示例")
+        if lib.source:
+            info = lib.source.info
+            self.tag.setToolTip(
+                f"{info['model'] or '型号未知'}  ·  ColorOS {info['coloros'] or '未知'}  ·  Android {info['android'] or '未知'}"
+            )
+        else:
+            self.tag.setToolTip("所有演示改动仅在本次会话中有效")
+        self.search.clear()
+        self.focused = False
+        self.left.show()
+        self.right.show()
+        pref = lib.store.prefs() if lib.store else {}
+        self.configured = "albums" in pref or lib.store is None
+        self.mode = pref.get("mode", 0)
+        self.desc = pref.get("desc", True)
+        self.count = 0
+        self.blocked = False
+        self.key = None
+        self.rebuild(pref.get("key"))
+        self.pages.setCurrentWidget(self.work)
+        self.layout_widths()
+        self.note("点击左侧图集或按数字键分类，完成后自动显示下一条")
+        if lib.source:
+            self.note("点击左侧图集会直接移动手机原文件，可撤销")
+            if not self.configured:
+                self.manage()
+            if lib.pending:
+                self.alert(
+                    "有上次中断的移动无法核实，请在手机中核对这些文件。\n" + "\n".join(lib.pending[:6])
+                )
+            if lib.source.skipped:
+                self.note(f"已略过 {lib.source.skipped} 项非主存储、隐藏或路径不兼容的记录")
+            if lib.source.sdk < 29:
+                self.note("旧版系统仅支持浏览")
+
+    def reload(self):
+        if self.busy or not self.lib:
+            return
+        if self.lib.source:
+            self.save()
+            self.load(self.lib.source.adb)
+        else:
+            self.demo()
+
+    def save(self):
+        if self.lib and self.lib.store and self.configured:
+            key, mode, desc = self.resume if self.browsing else (self.key, self.mode, self.desc)
+            self.lib.store.save(
+                {
+                    "albums": self.lib.albums,
+                    "pinned": sorted(self.lib.pinned),
+                    "mode": mode,
+                    "desc": desc,
+                    "key": key,
+                }
+            )
+
+    def alert(self, msg):
+        QMessageBox.warning(self, "素材整理助手", msg)
+
+    def manage(self):
+        lib = self.lib
+        if not lib or self.busy or self.browsing:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("管理图集")
+        dialog.resize(480, 500)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(label("勾选自己创建的图集", 18, INK, True))
+        tip = label(
+            "勾选的目录显示在左侧，其余目录的素材进入待分类。保存选择不移动文件。返回工作台后，单击左侧图集会移动当前原文件。",
+            13,
+            SOFT,
+        )
+        tip.setWordWrap(True)
+        layout.addWidget(tip)
+        search = QLineEdit()
+        search.setPlaceholderText("查找手机目录")
+        layout.addWidget(search)
+        paths = QListWidget()
+        choices = []
+        for path in lib.albums + sorted(lib.folders() - set(lib.albums)):
+            opt = QListWidgetItem(path, paths)
+            opt.setCheckState(Qt.CheckState.Checked if path in lib.albums else Qt.CheckState.Unchecked)
+            choices.append(opt)
+        layout.addWidget(paths)
+
+        def search_paths(s):
+            for opt in choices:
+                opt.setHidden(s.casefold() not in opt.text().casefold())
+
+        search.textChanged.connect(search_paths)
+        layout.addWidget(button("保存选择", dialog.accept, style="primary"))
+        if dialog.exec() and self.lib is lib:
+            self.configured = True
+            lib.albums = [opt.text() for opt in choices if opt.checkState() == Qt.CheckState.Checked]
+            lib.pinned.intersection_update(lib.albums)
+            self.save()
+            self.rebuild(self.key)
+
+    def create(self):
+        lib = self.lib
+        if not lib or self.busy or self.browsing:
+            return
+        name, ok = QInputDialog.getText(
+            self, "新建图集", "图集名称（在 Pictures 下创建）" if lib.source else "图集名称"
+        )
+        if not ok or self.lib is not lib:
+            return
+        self.set_busy(True)
+
+        def finish(path, error):
+            self.set_busy(False)
+            if error:
+                self.alert(error)
+                return
+            self.configured = True
+            lib.albums.append(path)
+            self.search.clear()
+            self.save()
+            self.rebuild(self.key)
+            self.alist.scrollToBottom()
+            self.note("已创建图集。手机相册可能在移入首条素材后显示。" if lib.source else "已创建演示图集")
+
+        self.jobs.submit("device", lambda: lib.create(name), finish)
+
+    def filter(self, mode):
+        self.mode = mode
+        self.rebuild()
+
+    def sort(self):
+        self.desc = not self.desc
+        self.rebuild()
+
+    def albums(self):
+        if not self.lib:
+            return
+        text = self.search.text().casefold()
+        rows = [
+            (p, self.groups.get(p, []), i)
+            for i, p in enumerate(self.lib.albums, 1)
+            if text in p.rsplit("/", 1)[-1].casefold()
+        ]
+        self.alist.pinned = self.lib.pinned
+        self.alist.active = self.browsing
+        self.alist.rows.reset(rows)
+        self.empty_albums.setVisible(not rows)
+        self.empty_albums.setText("没有匹配的图集" if text else "请新建或勾选图集")
+
+    def rebuild(self, key=None, fallback=0):
+        scroll = self.alist.verticalScrollBar().value()
+        self.groups, queue = self.lib.groups()
+        if self.browsing:
+            queue = self.groups[self.browsing]
+        self.rail_title.setText("图集内容" if self.browsing else "待分类")
+        self.multi_btn.setVisible(not self.browsing)
+        self.back_btn.setVisible(bool(self.browsing))
+        self.manage_btn.setVisible(not self.browsing)
+        self.add_album.setEnabled(not self.browsing)
+        videos = sum(m.video for m in queue)
+        self.totals = (len(queue), len(queue) - videos, videos)
+        self.tab_labels()
+        self.queue = [m for m in queue if not self.mode or m.video == (self.mode == 2)]
+        if not self.desc:
+            self.queue.reverse()
+        self.sortbtn.setIcon(icon("up" if self.desc else "down"))
+        self.sortbtn.setToolTip("最新拍摄在前，点击反转" if self.desc else "最早拍摄在前，点击反转")
+        self.progress.setText(f"本次已整理 {self.count} 项     剩余 {len(queue):,} 项")
+        if self.browsing:
+            self.progress.setText(f"图集共 {len(queue):,} 项")
+        self.undo.setEnabled(bool(self.lib.history) and not self.blocked and not self.browsing)
+        if self.lib.history:
+            recent = self.lib.last_action()
+            msg = f"撤销上一批 {len(recent)} 项" if len(recent) > 1 else "撤销移动 " + recent[0][1].name
+            self.undo.setToolTip(msg + "   Ctrl / ⌘ Z")
+        self.albums()
+        self.alist.verticalScrollBar().setValue(scroll)
+        self.rail.rows.reset(self.queue)
+        self.select(key, fallback)
+        self.multi(False)
+
+    def select(self, key, fallback=0):
+        self.stop_video()
+        self.search.clearFocus()
+        self.pos = next(
+            (i for i, m in enumerate(self.queue) if m.key == key), min(fallback, len(self.queue) - 1)
+        )
+        m = self.queue[self.pos] if self.queue else None
+        self.key = m.key if m else None
+        self.wanted = {entry.key for entry in self.queue[self.pos : self.pos + 2]}
+        self.index.setText(f"{self.pos + 1:,}   /   {len(self.queue):,}")
+        self.transport.setVisible(bool(m and m.video))
+        for w in self.tools:
+            w.setVisible(bool(m and not m.video))
+        self.stage.setCurrentWidget(self.photo)
+        self.photo.display(
+            None,
+            "正在加载预览…" if m else ("图集中没有匹配的素材" if self.browsing else "当前列表已整理完毕"),
+        )
+        self.name.setText("")
+        self.ready = False
+        if not m:
+            self.save()
+            return
+        index = self.rail.rows.index(self.pos)
+        self.rail.setCurrentIndex(index)
+        self.rail.scrollTo(index)
+        try:
+            date = datetime.fromtimestamp(m.taken).strftime("%Y/%m/%d  %H:%M") if m.taken else ""
+        except (OSError, ValueError, OverflowError):
+            date = ""
+        title = f"{m.name}     {date}    ·    {m.size / 1048576:.1f} MB"
+        self.name.setText(title)
+        self.name.setToolTip(m.path + "\n" + title)
+        if m.video:
+            self.stage.setCurrentWidget(self.video)
+            if self.lib.source:
+                if not self.stream:
+                    self.stream = Stream()
+                url = QUrl(self.stream.play(self.buffer or self.lib.source, m))
+            else:
+                url = QUrl.fromLocalFile(str(DEMO / m.name))
+            self.player.setSource(url)
+            if self.opts.autoplay:
+                self.player.play()
+            else:
+                self.player.pause()
+        else:
+            self.load_image(m, False)
+        if self.opts.preload and self.pos + 1 < len(self.queue):
+            nxt = self.queue[self.pos + 1]
+            if not nxt.video:
+                self.load_image(nxt, False)
+            elif self.buffer:
+                buf = self.buffer
+
+                def prefetch():
+                    if buf is self.buffer and nxt.key in self.wanted:
+                        buf.warm(nxt)
+
+                self.jobs.submit("preview", prefetch, lambda *_: None)
+        self.save()
+
+    def thumb(self, m):
+        return self.load_image(m, True)
+
+    def load_image(self, m, thumb):
+        key = (m.key, thumb)
+        session = self.session
+        task = (session, key)
+        if key in self.cache:
+            self.cache.move_to_end(key)
+            image = self.cache[key]
+            if not thumb and self.key == m.key:
+                self.photo.display(image, "无法预览此素材，请检查连接或文件格式。")
+                self.ready = bool(image)
+            return image
+        if task in self.inflight:
+            return
+        if thumb and sum(1 for s, k in self.inflight if s == session and k[1]) >= 6:
+            return
+        self.inflight.add(task)
+        src = self.buffer or self.lib.source
+        device = self.lib.store.device if self.lib.store else "sample"
+        epoch = self.disk.epoch
+
+        def work():
+            if session != self.session or (not thumb and m.key not in self.wanted):
+                return None
+            if not thumb:
+                return decode(src, m, False)
+            digest = self.disk.key(device, m)
+            value = self.disk.get(digest)
+            if value is None:
+                value = decode(src, m, True)
+                self.disk.put(digest, value, epoch)
+            return value
+
+        def done(image, error):
+            self.inflight.discard(task)
+            if session != self.session:
+                return
+            if not image and not error:
+                if not thumb and self.key == m.key:
+                    self.load_image(m, False)
+                return
+            self.cache[key] = image
+            keys = [k for k in self.cache if k[1] == thumb]
+            if len(keys) > (150 if thumb else 3):
+                self.cache.pop(keys[0])
+            if thumb:
+                self.rail.viewport().update()
+                self.alist.viewport().update()
+            elif self.key == m.key:
+                self.photo.display(image, "无法预览此素材，请检查连接或文件格式。")
+                self.ready = bool(image)
+
+        self.jobs.submit("thumb" if thumb else "preview", work, done)
+
+    def step(self, delta):
+        if not self.busy and self.queue:
+            self.select(self.queue[(self.pos + delta) % len(self.queue)].key)
+
+    def rotate(self):
+        self.photo.angle = (self.photo.angle + 90) % 360
+        self.photo.update()
+
+    def focus(self):
+        self.focused = not self.focused
+        self.left.setVisible(not self.focused)
+        self.right.setVisible(not self.focused)
+        self.layout_widths()
+
+    def play_pause(self):
+        if self.player.source().isEmpty():
+            return
+        self.player.pause() if self.player.isPlaying() else self.player.play()
+
+    def stop_video(self):
+        self.player.stop()
+        self.player.setSource(QUrl())
+        if self.stream:
+            self.stream.stop()
+
+    def frame_ready(self, frame):
+        if (
+            not self.opts.autoplay
+            and self.lib
+            and self.key
+            and self.lib.items[self.key].video
+            and frame.isValid()
+            and not self.player.source().isEmpty()
+        ):
+            self.ready = True
+
+    def position(self, millis):
+        if not self.seek.isSliderDown():
+            self.seek.setValue(millis)
+        self.elapsed.setText(f"{clock(millis)} / {clock(self.player.duration())}")
+        if millis > 0 and self.key and self.lib and self.lib.items[self.key].video:
+            self.ready = True
+
+    def play_icon(self, state):
+        self.play.setIcon(
+            icon("pause" if state == QMediaPlayer.PlaybackState.PlayingState else "play", "#fff")
+        )
+
+    def video_error(self, error, message):
+        if self.player.source().isEmpty():
+            return
+        self.ready = False
+        self.stage.setCurrentWidget(self.photo)
+        self.photo.display(None, "视频无法播放，请检查连接或视频格式。")
+        self.note(message)
+
+    def closeEvent(self, event):
+        if self.busy and self.lib and self.pages.currentWidget() == self.work:
+            self.note("正在处理，请完成后退出")
+            event.ignore()
+            return
+        self.timer.stop()
+        self.opts.save()
+        self.save()
+        self.stop_video()
+        if self.stream:
+            self.stream.close()
+        self.session += 1
+        self.jobs.close()
+        event.accept()

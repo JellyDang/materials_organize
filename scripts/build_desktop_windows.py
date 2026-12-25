@@ -1,0 +1,111 @@
+"""Assemble an x64 app from the pinned CPython runtime and Windows wheels."""
+
+import hashlib
+import subprocess
+import zipfile
+from pathlib import Path
+
+from package_windows import ROOT, SHA256
+
+PKGS = ROOT / ".tools/winpkgs"
+MODULES = {
+    "Core",
+    "Gui",
+    "Widgets",
+    "Svg",
+    "Network",
+    "Multimedia",
+    "MultimediaWidgets",
+    "OpenGL",
+    "OpenGLWidgets",
+    "Test",
+}
+
+
+def included(rel):
+    if "__pycache__" in rel.parts or rel.suffix in (".pyc", ".lib", ".h", ".pyi"):
+        return False
+    if rel.parts[0] != "PySide6":
+        return rel.parts[0] != "bin"
+    name = rel.name
+    if rel.parts[1] == "plugins":
+        return (
+            rel.parts[2] in {"platforms", "styles", "imageformats", "iconengines", "multimedia", "tls"}
+            and name != "qpdf.dll"
+        )
+    if name.startswith("Qt6") and name.endswith(".dll"):
+        return name[3:-4] in MODULES
+    if name.startswith("Qt") and name.endswith(".pyd"):
+        return name[2:-4] in MODULES
+    return len(rel.parts) == 2 and (name.endswith(".py") or name.endswith(".dll") and "qml" not in name)
+
+
+def main():
+    python = ROOT / ".tools/pywin.zip"
+    if not python.exists():
+        from package_windows import URL
+        import urllib.request
+
+        python.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(URL, python)
+    if hashlib.sha256(python.read_bytes()).hexdigest() != SHA256:
+        raise ValueError("CPython checksum mismatch")
+    if not PKGS.exists():
+        subprocess.run(
+            [
+                "uv",
+                "pip",
+                "install",
+                "--target",
+                str(PKGS),
+                "--python-version",
+                "3.14",
+                "--python-platform",
+                "x86_64-pc-windows-msvc",
+                "--only-binary",
+                ":all:",
+                "-r",
+                str(ROOT / "requirements.txt"),
+            ],
+            check=True,
+        )
+    target = ROOT / "dist/MaterialsOrganize-Windows-x64.zip"
+    target.parent.mkdir(exist_ok=True)
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as package:
+        with zipfile.ZipFile(python) as runtime:
+            for name in runtime.namelist():
+                data = runtime.read(name)
+                if name.endswith("._pth"):
+                    data += b"\r\n..\r\n..\\scripts\r\n"
+                package.writestr("runtime/" + name, data)
+        for path in sorted(PKGS.rglob("*")):
+            rel = path.relative_to(PKGS)
+            if path.is_file() and included(rel):
+                package.write(path, "runtime/" + rel.as_posix())
+        files = [
+            "README.md",
+            "docs/workbench.png",
+            "docs/preferences.png",
+            "requirements.txt",
+            "main.py",
+            "scripts/__init__.py",
+            "scripts/windows_start.py",
+            "scripts/device_probe.py",
+            "scripts/check_device.py",
+        ]
+        for name in files:
+            package.write(ROOT / name, name)
+        for name in ["check_windows.cmd", "launch_windows.cmd"]:
+            package.writestr(name, (ROOT / name).read_text().replace("\n", "\r\n"))
+        for folder in ["assets", "studio"]:
+            for path in sorted((ROOT / folder).rglob("*")):
+                if path.is_file() and "__pycache__" not in path.parts:
+                    package.write(path, path.relative_to(ROOT))
+    with zipfile.ZipFile(target) as archive:
+        if archive.testzip():
+            raise ValueError("Broken Windows package")
+    print(target)
+
+
+if __name__ == "__main__":
+    main()
