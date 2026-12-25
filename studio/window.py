@@ -1,4 +1,4 @@
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -95,6 +95,11 @@ class Window(QMainWindow, DesktopActions):
         self.jobs = Dispatch()
         self.shortcuts = []
         self.lib = self.stream = None
+        self.moves = deque()
+        self.undo_requested = False
+        self.save_position = QTimer(self)
+        self.save_position.setSingleShot(True)
+        self.save_position.timeout.connect(self.save)
         self.busy = self.polling = self.focused = False
         self.failed = self.serial = None
         self.session = self.count = self.mode = 0
@@ -178,7 +183,8 @@ class Window(QMainWindow, DesktopActions):
         h.addStretch()
         self.undo = button("撤销", self.revert, "undo", "撤销上一次分类  Ctrl / ⌘ Z")
         h.addWidget(self.undo)
-        h.addWidget(button("", self.reload, "reload", "重新扫描手机或重置演示"))
+        self.refresh_btn = button("", self.reload, "reload", "重新扫描手机或重置演示")
+        h.addWidget(self.refresh_btn)
         self.exit_demo = button("退出演示", self.disconnect, "exit")
         h.addWidget(button("", self.settings, "gear", "设置"))
         h.addWidget(self.exit_demo)
@@ -392,6 +398,7 @@ class Window(QMainWindow, DesktopActions):
     def poll(self):
         if (
             self.polling
+            or self.moves
             or self.busy
             or QApplication.activeModalWidget()
             or (self.lib and not self.lib.source)
@@ -402,7 +409,7 @@ class Window(QMainWindow, DesktopActions):
 
         def done(adb, error):
             self.polling = False
-            if session != self.session or self.busy or QApplication.activeModalWidget():
+            if session != self.session or self.busy or self.moves or QApplication.activeModalWidget():
                 return
             if error:
                 if self.lib:
@@ -444,8 +451,10 @@ class Window(QMainWindow, DesktopActions):
         self.right.setEnabled(not busy)
 
     def disconnect(self):
-        if self.busy:
+        if self.busy or self.moves:
             return
+        if self.save_position.isActive():
+            self.save()
         self.session += 1
         self.stop_video()
         self.buffer = self.browsing = None
@@ -469,6 +478,7 @@ class Window(QMainWindow, DesktopActions):
 
     def start(self, lib):
         self.session += 1
+        self.cache.clear()
         self.lib = lib
         self.buffer = VideoBuffer(lib.source) if lib.source else None
         self.browsing = None
@@ -514,7 +524,7 @@ class Window(QMainWindow, DesktopActions):
                 self.note("旧版系统仅支持浏览")
 
     def reload(self):
-        if self.busy or not self.lib:
+        if self.moves or self.busy or not self.lib:
             return
         if self.lib.source:
             self.save()
@@ -523,6 +533,7 @@ class Window(QMainWindow, DesktopActions):
             self.demo()
 
     def save(self):
+        self.save_position.stop()
         if self.lib and self.lib.store and self.configured:
             key, mode, desc = self.resume if self.browsing else (self.key, self.mode, self.desc)
             self.lib.store.save(
@@ -540,7 +551,7 @@ class Window(QMainWindow, DesktopActions):
 
     def manage(self):
         lib = self.lib
-        if not lib or self.busy or self.browsing:
+        if not lib or self.busy or self.browsing or self.moves:
             return
         dialog = QDialog(self)
         dialog.setWindowTitle("管理图集")
@@ -580,10 +591,12 @@ class Window(QMainWindow, DesktopActions):
 
     def create(self):
         lib = self.lib
-        if not lib or self.busy or self.browsing:
+        if not lib or self.busy or self.browsing or self.moves:
             return
         name, ok = QInputDialog.getText(
-            self, "新建图集", "图集名称（在 Pictures 下创建）" if lib.source else "图集名称"
+            self,
+            "新建图集",
+            "图集名称（在 Pictures 下创建）" if lib.source else "图集名称",
         )
         if not ok or self.lib is not lib:
             return
@@ -630,13 +643,15 @@ class Window(QMainWindow, DesktopActions):
     def rebuild(self, key=None, fallback=0):
         scroll = self.alist.verticalScrollBar().value()
         self.groups, queue = self.lib.groups()
+        if self.moves:
+            waiting = {item.key for item, _ in self.moves}
+            queue = [item for item in queue if item.key not in waiting]
         if self.browsing:
             queue = self.groups[self.browsing]
         self.rail_title.setText("图集内容" if self.browsing else "待分类")
         self.multi_btn.setVisible(not self.browsing)
         self.back_btn.setVisible(bool(self.browsing))
         self.manage_btn.setVisible(not self.browsing)
-        self.add_album.setEnabled(not self.browsing)
         videos = sum(m.video for m in queue)
         self.totals = (len(queue), len(queue) - videos, videos)
         self.tab_labels()
@@ -645,14 +660,7 @@ class Window(QMainWindow, DesktopActions):
             self.queue.reverse()
         self.sortbtn.setIcon(icon("up" if self.desc else "down"))
         self.sortbtn.setToolTip("最新拍摄在前，点击反转" if self.desc else "最早拍摄在前，点击反转")
-        self.progress.setText(f"本次已整理 {self.count} 项     剩余 {len(queue):,} 项")
-        if self.browsing:
-            self.progress.setText(f"图集共 {len(queue):,} 项")
-        self.undo.setEnabled(bool(self.lib.history) and not self.blocked and not self.browsing)
-        if self.lib.history:
-            recent = self.lib.last_action()
-            msg = f"撤销上一批 {len(recent)} 项" if len(recent) > 1 else "撤销移动 " + recent[0][1].name
-            self.undo.setToolTip(msg + "   Ctrl / ⌘ Z")
+        self.update_progress()
         self.albums()
         self.alist.verticalScrollBar().setValue(scroll)
         self.rail.rows.reset(self.queue)
@@ -662,25 +670,27 @@ class Window(QMainWindow, DesktopActions):
     def select(self, key, fallback=0):
         self.stop_video()
         self.search.clearFocus()
-        self.pos = next(
-            (i for i, m in enumerate(self.queue) if m.key == key), min(fallback, len(self.queue) - 1)
-        )
+        self.pos = min(fallback, len(self.queue) - 1)
+        if key is not None:
+            self.pos = next((i for i, m in enumerate(self.queue) if m.key == key), self.pos)
         m = self.queue[self.pos] if self.queue else None
         self.key = m.key if m else None
-        self.wanted = {entry.key for entry in self.queue[self.pos : self.pos + 2]}
+        ahead = 2 if self.opts.preload and self.lib.source else int(self.opts.preload)
+        upcoming = self.queue[self.pos + 1 : self.pos + 1 + ahead]
+        self.wanted = {self.key, *(entry.key for entry in upcoming)}
         self.index.setText(f"{self.pos + 1:,}   /   {len(self.queue):,}")
         self.transport.setVisible(bool(m and m.video))
         for w in self.tools:
             w.setVisible(bool(m and not m.video))
         self.stage.setCurrentWidget(self.photo)
         self.photo.display(
-            None,
-            "正在加载预览…" if m else ("图集中没有匹配的素材" if self.browsing else "当前列表已整理完毕"),
+            self.cache.get((m.key, True)) if m and not m.video else None,
+            "正在加载预览…" if m else self.empty_message(),
         )
         self.name.setText("")
         self.ready = False
         if not m:
-            self.save()
+            self.save_position.start(300)
             return
         index = self.rail.rows.index(self.pos)
         self.rail.setCurrentIndex(index)
@@ -707,22 +717,28 @@ class Window(QMainWindow, DesktopActions):
                 self.player.pause()
         else:
             self.load_image(m, False)
-        if self.opts.preload and self.pos + 1 < len(self.queue):
-            nxt = self.queue[self.pos + 1]
+        for nxt in upcoming:
             if not nxt.video:
                 self.load_image(nxt, False)
             elif self.buffer:
                 buf = self.buffer
 
-                def prefetch():
+                def prefetch(nxt=nxt, buf=buf):
                     if buf is self.buffer and nxt.key in self.wanted:
                         buf.warm(nxt)
 
                 self.jobs.submit("preview", prefetch, lambda *_: None)
-        self.save()
+        self.save_position.start(300)
 
     def thumb(self, m):
         return self.load_image(m, True)
+
+    def cache_image(self, key, image):
+        self.cache[key] = image
+        thumb = key[1]
+        keys = [k for k in self.cache if k[1] == thumb]
+        if len(keys) > (150 if thumb else 3):
+            self.cache.pop(keys[0])
 
     def load_image(self, m, thumb):
         key = (m.key, thumb)
@@ -736,6 +752,8 @@ class Window(QMainWindow, DesktopActions):
                 self.ready = bool(image)
             return image
         if task in self.inflight:
+            return
+        if thumb and not m.video and (session, (m.key, False)) in self.inflight:
             return
         if thumb and sum(1 for s, k in self.inflight if s == session and k[1]) >= 6:
             return
@@ -764,14 +782,29 @@ class Window(QMainWindow, DesktopActions):
                 if not thumb and self.key == m.key:
                     self.load_image(m, False)
                 return
-            self.cache[key] = image
-            keys = [k for k in self.cache if k[1] == thumb]
-            if len(keys) > (150 if thumb else 3):
-                self.cache.pop(keys[0])
-            if thumb:
+            if not thumb and m.key not in self.wanted:
+                self.rail.viewport().update()
+                return
+            self.cache_image(key, image)
+            if not thumb and image and (m.key, True) not in self.cache:
+                small = image.scaled(
+                    480,
+                    360,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                self.cache_image((m.key, True), small)
+                if self.disk.limit:
+                    digest = self.disk.key(device, m)
+                    self.jobs.submit(
+                        "thumb",
+                        lambda: self.disk.put(digest, small, epoch),
+                        lambda *_: None,
+                    )
+            if thumb or not m.video:
                 self.rail.viewport().update()
                 self.alist.viewport().update()
-            elif self.key == m.key:
+            if not thumb and self.key == m.key:
                 self.photo.display(image, "无法预览此素材，请检查连接或文件格式。")
                 self.ready = bool(image)
 
@@ -834,6 +867,10 @@ class Window(QMainWindow, DesktopActions):
         self.note(message)
 
     def closeEvent(self, event):
+        if self.moves:
+            self.note("正在同步手机，请等同步完成后再退出或拔线")
+            event.ignore()
+            return
         if self.busy and self.lib and self.pages.currentWidget() == self.work:
             self.note("正在处理，请完成后退出")
             event.ignore()

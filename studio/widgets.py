@@ -1,6 +1,14 @@
 import sys
 
-from PySide6.QtCore import QAbstractListModel, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QAbstractListModel,
+    QModelIndex,
+    QPointF,
+    QRectF,
+    QSize,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -198,6 +206,11 @@ class Rows(QAbstractListModel):
         self.beginResetModel()
         self.values = values
         self.endResetModel()
+
+    def remove_at(self, row):
+        self.beginRemoveRows(QModelIndex(), row, row)
+        self.values.pop(row)
+        self.endRemoveRows()
 
     def rowCount(self, parent=None):
         return len(self.values)

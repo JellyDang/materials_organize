@@ -8,13 +8,13 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import QEventLoop, QTimer, Qt
+from PySide6.QtCore import QEventLoop, Qt, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from scripts.device_probe import ProbeError
 from studio.library import DEMO, Library, Store, album_path, demo_library
-from studio.phone import Phone, ROOT, parse_rows
+from studio.phone import ROOT, Phone, parse_rows
 from studio.preview import Reader, Stream, byte_range, decode
 from studio.window import Window
 
@@ -38,6 +38,9 @@ class FakeADB:
                 "Row: 0 _id=101, _size=2048, date_modified=1671826300, datetaken=1671826200000, "
                 f"_data={ROOT}{self.folder}/测试 '1'.jpg\n"
             )
+        if cmd.startswith("if [ -f") and "\ncontent query" in cmd:
+            status, query = cmd.split("\n", 1)
+            return self.shell(status) + "\n" + self.shell(query)
         if cmd.startswith("if [ -f"):
             return "2048" if ROOT + self.folder + "/测试 '1'.jpg" in shlex.split(cmd) else "conflict"
         if cmd.startswith("content update"):
@@ -79,6 +82,31 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(self.adb.folder, "DCIM/Camera")
         self.assertEqual(self.adb.writes, 2)
         self.assertFalse(self.phone.load(self.db).history)
+
+    def test_three_device_round_trips(self):
+        real_shell = self.adb.shell
+        calls = []
+
+        def track(command, **kwargs):
+            calls.append(command)
+            # FakeADB decomposes the compound read locally.
+            with patch.object(self.adb, "shell", real_shell):
+                return real_shell(command, **kwargs)
+
+        with patch.object(self.adb, "shell", side_effect=track):
+            self.lib.perform(self.item, self.album)
+        self.assertEqual(len(calls), 3)
+        self.assertIn("\ncontent query", calls[0])
+        self.assertTrue(calls[1].startswith("content update"))
+        self.assertIn("\ncontent query", calls[2])
+        self.assertEqual(self.adb.writes, 1)
+
+    def test_bad_combined_status_cannot_trigger_write(self):
+        with patch.object(self.adb, "shell", return_value="conflict\nNo result found.") as shell:
+            with self.assertRaisesRegex(ValueError, "同名"):
+                self.lib.perform(self.item, self.album)
+            shell.assert_called_once()
+        self.assertFalse(self.lib.store.operations("moving"))
 
     def test_refused(self):
         self.adb.refusal = True

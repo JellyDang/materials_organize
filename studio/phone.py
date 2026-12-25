@@ -77,7 +77,7 @@ class Phone:
         volume = "external_primary" if self.sdk >= 29 else "external"
         return f"content://media/{volume}/{table}"
 
-    def query(self, video, key=None):
+    def query(self, video, key=None, verify=None):
         uri = self.uri(video)
         if key:
             uri += "/" + str(int(key[1:]))
@@ -91,8 +91,15 @@ class Phone:
             cmd = f"content query --uri {uri} --projection {cols}"
             if self.sdk >= 29:
                 cmd += " --where " + quote("is_pending=0" + (" AND is_trashed=0" if self.sdk >= 30 else ""))
+            if verify:
+                # Run both read-only checks in one ADB round trip. Never combine a write with a retry.
+                cmd = self.status_command(*verify) + "\n" + cmd
             try:
                 raw = self.adb.shell(cmd, timeout=20 if key else 120)
+                if verify:
+                    size, separator, raw = raw.partition("\n")
+                    if not separator or size.strip() != str(verify[0].size):
+                        return [], 0
                 if "SecurityException" in raw and not raw.startswith("Row: "):
                     raise probe.ProbeError("手机拒绝读取媒体库，请检查授权。")
                 return parse_rows(raw, video, dated)
@@ -123,14 +130,13 @@ class Phone:
         if reply.strip() != "created":
             raise ValueError("未能创建目录。请检查是否已存在同名目录或手机限制了写入。")
 
-    def file_status(self, src, dest):
+    def status_command(self, src, dest):
         a, b = quote(ROOT + src.path), quote(ROOT + dest.path)
         folder = quote(ROOT + dest.folder)
-        cmd = (
+        return (
             f"if [ -f {a} ] && [ ! -L {a} ] && [ -d {folder} ] && [ ! -L {folder} ] "
             f"&& [ ! -e {b} ] && [ ! -L {b} ]; then stat -c %s {a}; else echo conflict; fi"
         )
-        return self.adb.shell(cmd).strip() == str(src.size)
 
     def check(self, src, dest):
         self.writable()
@@ -143,11 +149,11 @@ class Phone:
             and src.key == dest.key
         ):
             raise ValueError("源文件或目标目录不支持安全移动。")
-        if not src.modified or not self.file_status(src, dest):
+        if not src.modified:
             raise ValueError("文件已变化、目标目录不可用或已有同名文件。请刷新后核对。")
-        rows, _ = self.query(src.video, src.key)
+        rows, _ = self.query(src.video, src.key, verify=(src, dest))
         if len(rows) != 1 or not same_file(rows[0], src):
-            raise ValueError("手机上的素材已变化，请刷新后重试。")
+            raise ValueError("文件已变化、目标目录不可用或已有同名文件。请刷新后核对。")
 
     def move(self, src, dest):
         # Bind only the relative directory. Android performs its own path and collision checks.
@@ -157,13 +163,12 @@ class Phone:
         self.adb.shell(f"content update --uri {uri} --bind {binding} --where {where}", timeout=40)
         for delay in [0, 0.3, 0.9]:
             time.sleep(delay)
-            rows, _ = self.query(src.video, src.key)
+            rows, _ = self.query(src.video, src.key, verify=(dest, src))
             if (
                 len(rows) == 1
                 and rows[0].key == src.key
                 and rows[0].path == dest.path
                 and rows[0].size == src.size
-                and self.file_status(dest, src)
             ):
                 return rows[0]
         raise ValueError("未能确认移动结果。请刷新并核对手机相册，不会自动重试。")

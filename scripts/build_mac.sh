@@ -19,7 +19,7 @@ iconutil -c icns build/Album.iconset -o build/Album.icns
   --collect-submodules av --collect-all pillow_heif --exclude-module numpy main.py
 
 app="dist/素材整理助手.app"
-plutil -replace CFBundleShortVersionString -string "0.1.2" "$app/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "0.1.3" "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/素材整理助手" --self-test

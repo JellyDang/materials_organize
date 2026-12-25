@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 
@@ -127,6 +128,7 @@ class Library:
         self.source, self.store = source, store
         self.pinned = set()
         self.history = []
+        self._paths = None
         self.pending = []
         if store:
             self.pending = store.reconcile(items)
@@ -198,23 +200,27 @@ class Library:
     def folders(self):
         return set(self.albums) | {m.folder for m in self.items.values() if m.folder}
 
+    @staticmethod
+    def _pair(item):
+        return item.folder, PurePosixPath(item.name).stem.casefold(), item.video
+
+    def _index_paths(self):
+        # Built once on the device worker. Only commit() changes a loaded item's path.
+        paths = Counter(m.path.casefold() for m in self.items.values())
+        self._pairs = Counter(self._pair(m) for m in self.items.values()) if self.source else Counter()
+        self._paths = paths
+        self._indexed_count = len(self.items)
+
     def preflight(self, plans):
-        # One pass even when selecting the entire library. Device checks still run per file.
-        paths = set()
-        pairs = set()
-        for m in self.items.values():
-            paths.add(m.path.casefold())
-            if self.source:
-                pairs.add((m.folder, PurePosixPath(m.name).stem.casefold(), m.video))
+        if self._paths is None or self._indexed_count != len(self.items):
+            self._index_paths()
+        targets = set()
         for item, folder in plans:
             target = replace(item, folder=folder).path.casefold()
-            if target in paths:
+            if target in self._paths or target in targets:
                 raise ValueError(f"目标目录或批次中存在同名文件「{item.name}」，未移动。")
-            paths.add(target)
-            if (
-                self.source
-                and (item.folder, PurePosixPath(item.name).stem.casefold(), not item.video) in pairs
-            ):
+            targets.add(target)
+            if self.source and (item.folder, self._pair(item)[1], not item.video) in self._pairs:
                 raise ValueError(f"「{item.name}」可能属于动态照片，请在手机相册内处理。")
 
     def perform(self, item, folder, undo=False, batch=None, checked=False):
@@ -243,6 +249,15 @@ class Library:
 
     def commit(self, item, result, undo=False, batch=None):
         row, moved = result
+        if self._paths is not None:
+            indexes = [(self._paths, item.path.casefold(), moved.path.casefold())]
+            if self.source:
+                indexes.append((self._pairs, self._pair(item), self._pair(moved)))
+            for index, old, new in indexes:
+                index[old] -= 1
+                if not index[old]:
+                    del index[old]
+                index[new] += 1
         self.items[item.key] = moved
         if undo:
             self.history.pop()

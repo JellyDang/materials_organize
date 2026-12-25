@@ -151,12 +151,11 @@ class Stream:
         self.http.server_close()
 
 
-class VideoBuffer:
-    """Share aligned reads between the movie probe, thumbnail decoder and player."""
+class _ReadCache:
+    """Coalesce concurrent thumbnail and preview requests for the same USB block."""
 
-    block = 1024 * 1024
-
-    def __init__(self, source, capacity=24):
+    def __init__(self, source, capacity, block):
+        self.block = block
         self.source = source
         self.capacity = capacity
         self.blocks = OrderedDict()
@@ -177,7 +176,7 @@ class VideoBuffer:
             with self.lock:
                 if key in self.blocks:
                     return self.blocks[key]
-            raise OSError("视频片段读取中断")
+            raise OSError("素材片段读取中断")
         try:
             data = self.source.read(item, offset, min(self.block, item.size - offset))
             with self.lock:
@@ -190,13 +189,24 @@ class VideoBuffer:
                 self.pending.pop(key).set()
 
     def read(self, item, offset, length):
-        if not item.video:
-            return self.source.read(item, offset, length)
         if offset < 0 or length < 0 or offset + length > item.size:
-            raise ValueError("视频读取范围无效")
+            raise ValueError("素材读取范围无效")
         first = offset // self.block * self.block
         data = b"".join(self._read_block(item, pos) for pos in range(first, offset + length, self.block))
         return data[offset - first : offset - first + length]
+
+
+class VideoBuffer(_ReadCache):
+    """Separate video and photo budgets prevent thumbnail reads evicting playback data."""
+
+    def __init__(self, source, capacity=24):
+        super().__init__(source, capacity, 1024 * 1024)
+        self.photos = _ReadCache(source, 6, 4 * 1024 * 1024)
+
+    def read(self, item, offset, length):
+        if not item.video:
+            return self.photos.read(item, offset, length)
+        return super().read(item, offset, length)
 
     def warm(self, item):
         self._read_block(item, 0)

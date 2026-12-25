@@ -1,5 +1,6 @@
 """Interactions for the three-panel desktop organizer."""
 
+from bisect import insort_right
 from uuid import uuid4
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRect, QSize, Qt
@@ -85,6 +86,9 @@ class DesktopActions:
     def album_menu(self, path, pos):
         if self.busy or not self.lib:
             return
+        if self.moves:
+            self.note("同步完成后可查看图集内容")
+            return
         lib = self.lib
         menu = QMenu(self)
         see = menu.addAction(icon("folder"), "查看图集内容")
@@ -101,7 +105,7 @@ class DesktopActions:
             self.ordered(path)
 
     def reorder(self, path, target, below):
-        if not self.lib or self.busy:
+        if not self.lib or self.busy or self.moves:
             return
         self.lib.reorder(path, target, below)
         self.ordered(path)
@@ -116,7 +120,7 @@ class DesktopActions:
         self.note("图集顺序已调整，数字快捷键按当前顺序分配")
 
     def browse(self, path=None):
-        if self.busy or not self.lib:
+        if self.busy or self.moves or not self.lib:
             return
         if path and not self.browsing:
             self.resume = self.key, self.mode, self.desc
@@ -138,24 +142,24 @@ class DesktopActions:
         self.selection_count.setText(f"已选 {len(self.rail.marked):,}")
         self.pick_all.setText("清空" if self.queue and len(self.rail.marked) == len(self.queue) else "全选")
         self.rail.viewport().update()
-        if on:
+        if self.moves:
+            self.note("正在同步手机，可继续单条分类，请勿拔线")
+        elif on:
             self.note("勾选右侧素材，再点击左侧图集批量移动。按 Esc 取消多选。")
         elif not self.browsing and not self.blocked:
             self.note("右键查看图集，拖动调整顺序，单击图集移动当前素材")
 
     def multi(self, enabled):
-        self.rail.multi = bool(enabled and not self.browsing)
+        self.rail.multi = bool(enabled and not self.browsing and not self.moves)
         self.rail.marked.clear()
         self.anchor = self.pos if self.queue else 0
         self.selection_ui()
 
     def all_items(self):
-        if not self.queue or self.browsing:
+        if not self.queue or self.browsing or self.moves:
             return
         self.rail.multi = True
-        self.rail.marked = (
-            set() if len(self.rail.marked) == len(self.queue) else {m.key for m in self.queue}
-        )
+        self.rail.marked = set() if len(self.rail.marked) == len(self.queue) else {m.key for m in self.queue}
         self.selection_ui()
 
     def pick(self, row, mods):
@@ -164,6 +168,9 @@ class DesktopActions:
         key = self.queue[row].key
         shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
         control = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        if self.moves and (shift or control):
+            self.note("同步完成后可批量选择")
+            return
         if not self.browsing and (shift or control or self.rail.multi):
             if not self.rail.multi:
                 self.multi(True)
@@ -236,9 +243,14 @@ class DesktopActions:
         if self.browsing:
             self.browse(path)
             return
-        if not self.key or self.blocked:
+        if self.blocked:
+            self.note("上次操作结果待核对，请先刷新手机相册")
+            return
+        if not self.key:
             return
         if self.rail.multi:
+            if self.moves:
+                return
             items = [m for m in self.queue if m.key in self.rail.marked]
             if not items:
                 self.note("先在右侧勾选待移动的素材")
@@ -258,10 +270,133 @@ class DesktopActions:
                 self.note("当前素材尚未成功预览，请稍候或跳过")
                 return
             items = [self.lib.items[self.key]]
+            if self.lib.source:
+                self.enqueue_move(items[0], path)
+                return
         self.transfer([(item, path) for item in items], False)
+
+    def empty_message(self):
+        if self.browsing:
+            return "图集中没有匹配的素材"
+        if self.moves:
+            return "当前列表已分配，正在同步手机…"
+        return "当前列表已整理完毕"
+
+    def update_progress(self):
+        syncing = bool(self.moves)
+        for button in (self.manage_btn, self.refresh_btn, self.multi_btn):
+            button.setEnabled(not syncing)
+        self.add_album.setEnabled(not self.browsing and not syncing)
+        self.undo.setEnabled(
+            bool(syncing or self.lib.history) and not (self.blocked or self.browsing or self.undo_requested)
+        )
+        if self.browsing:
+            self.progress.setText(f"图集共 {self.totals[0]:,} 项")
+            return
+        text = f"已整理 {self.count:,} 项    剩余 {self.totals[0]:,} 项"
+        if syncing:
+            text = f"同步中 {len(self.moves)} 项    " + text
+            msg = "取消排队 " if len(self.moves) > 1 else "同步完成后撤销 "
+            self.undo.setToolTip(msg + self.moves[-1][0].name + "   Ctrl / ⌘ Z")
+        elif self.lib.history:
+            recent = self.lib.last_action()
+            msg = f"撤销上一批 {len(recent)} 项" if len(recent) > 1 else "撤销移动 " + recent[0][1].name
+            self.undo.setToolTip(msg + "   Ctrl / ⌘ Z")
+        else:
+            self.undo.setToolTip("撤销上次分类   Ctrl / ⌘ Z")
+        self.progress.setText(text)
+
+    def enqueue_move(self, item, path):
+        # Only the first entry can be in flight. The others haven't touched the phone.
+        if self.undo_requested:
+            self.note("正在等待撤销，请稍候")
+            return
+        if len(self.moves) >= 20:
+            self.note("已有 20 项正在同步，请稍候再分类当前素材")
+            return
+        if self.lib.source.sdk < 29:
+            self.note("旧版系统仅支持浏览")
+            return
+        if path not in self.lib.albums or item.folder in self.lib.albums:
+            return
+        self.moves.append((item, path))
+        self.animate_move(path, item)
+        self.rail.rows.remove_at(self.pos)
+        total, photos, videos = self.totals
+        self.totals = total - 1, photos - int(not item.video), videos - int(item.video)
+        self.tab_labels()
+        self.update_progress()
+        self.select(None, self.pos)
+        self.note(f"「{path.rsplit('/', 1)[-1]}」已加入同步，可继续分类，请勿拔线")
+        if len(self.moves) == 1:
+            self.sync_next()
+
+    def sync_next(self):
+        lib = self.lib
+        item, folder = self.moves[0]
+
+        def work():
+            try:
+                lib.preflight([(item, folder)])
+            except ValueError as exc:
+                return None, str(exc)
+            return lib.perform(item, folder, checked=True), None
+
+        def done(outcome, error):
+            # Until both phone and journal confirm success, lib.items stays unchanged.
+            if error or outcome[1]:
+                waiting = len(self.moves) - 1
+                self.moves.clear()
+                self.undo_requested = False
+                self.blocked = bool(error)
+                self.show_restored(item)
+                reason = "同步结果待核对" if error else "未移动"
+                detail = f"「{item.name}」{reason}。"
+                if waiting:
+                    detail += f"另有 {waiting} 项未执行，已返回待分类。"
+                if error:
+                    detail += "请刷新并核对手机中的位置，程序不会自动重试。"
+                self.note(detail)
+                self.alert(detail + "\n" + (error or outcome[1]))
+                return
+            result, _ = outcome
+            lib.commit(item, result)
+            self.moves.popleft()
+            self.count += 1
+            insort_right(self.groups[folder], result[1], key=lambda m: -m.taken)
+            self.alist.viewport().update()
+            if self.undo_requested:
+                self.undo_requested = False
+                self.update_progress()
+                self.revert()
+                return
+            self.update_progress()
+            if self.moves:
+                self.sync_next()
+            else:
+                if not self.key:
+                    self.photo.display(None, self.empty_message())
+                self.note(f"已同步至「{folder.rsplit('/', 1)[-1]}」")
+
+        self.jobs.submit("device", work, done)
+
+    def show_restored(self, item):
+        if self.mode and item.video != (self.mode == 2):
+            self.mode = 0
+        self.rebuild(item.key)
 
     def revert(self):
         if not self.lib or self.browsing or self.busy or self.blocked:
+            return
+        if self.moves:
+            if len(self.moves) > 1:
+                item, _ = self.moves.pop()
+                self.show_restored(item)
+                self.note("已取消尚未写入手机的分类")
+            else:
+                self.undo_requested = True
+                self.update_progress()
+                self.note("正在写入手机，确认成功后自动撤销")
             return
         plans = [(after, before.folder) for _, before, after, _ in self.lib.last_action()]
         if plans:
