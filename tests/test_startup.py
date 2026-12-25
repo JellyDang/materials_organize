@@ -41,6 +41,15 @@ class StartupTests(unittest.TestCase):
                 self.assertFalse(self.lockfile.exists())
         self.assertEqual(seen, [(True, True), (True, True)])
 
+    def test_connection_title_when_opened_and_after_disconnect(self):
+        with patch.object(main.Window, "poll"):
+            window = main.Window(directory=self.root)
+            self.addCleanup(window.close)
+            self.assertEqual(window.title.text(), "连接你的手机")
+            window.title.setText("正在读取手机相册")
+            window.disconnect()
+            self.assertEqual(window.title.text(), "连接你的手机")
+
     def test_self_test_and_normal_start_both_respect_existing_lock(self):
         self.root.mkdir()
         owner = QLockFile(str(self.lockfile))

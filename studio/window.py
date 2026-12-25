@@ -84,6 +84,8 @@ class Dispatch(QObject):
 
 
 class Window(QMainWindow, DesktopActions):
+    WAITING_TITLE = "连接你的手机"
+
     def __init__(self, demo=False, directory=None):
         super().__init__()
         self.setWindowTitle("素材整理助手")
@@ -134,7 +136,7 @@ class Window(QMainWindow, DesktopActions):
         art = label("")
         art.setPixmap(svg(PHONE, 240, 170, "0 0 240 170"))
         col.addWidget(art, 0, CENTER)
-        self.title = label("连接你的 OPPO 手机", 26, INK, True)
+        self.title = label(self.WAITING_TITLE, 26, INK, True)
         col.addWidget(self.title, 0, CENTER)
         self.connection = label("正在检查 USB 连接…", 14, SOFT)
         self.connection.setFixedSize(620, 64)
@@ -458,7 +460,7 @@ class Window(QMainWindow, DesktopActions):
         self.search.clear()
         self.photo.display(None)
         self.pages.setCurrentWidget(self.waiting)
-        self.title.setText("连接你的 OPPO 手机")
+        self.title.setText(self.WAITING_TITLE)
         self.connection.setText("请用数据线连接手机，打开 USB 调试并在手机上允许连接。")
 
     def demo(self):
