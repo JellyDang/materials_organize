@@ -143,7 +143,7 @@ class DesktopActions:
         self.pick_all.setText("清空" if self.queue and len(self.rail.marked) == len(self.queue) else "全选")
         self.rail.viewport().update()
         if self.moves:
-            self.note("正在同步手机，可继续单条分类，请勿拔线")
+            self.note("正在移动文件，可继续单条分类")
         elif on:
             self.note("勾选右侧素材，再点击左侧图集批量移动。按 Esc 取消多选。")
         elif not self.browsing and not self.blocked:
@@ -244,7 +244,7 @@ class DesktopActions:
             self.browse(path)
             return
         if self.blocked:
-            self.note("上次操作结果待核对，请先刷新手机相册")
+            self.note("上次操作结果待核对，请先刷新素材库")
             return
         if not self.key:
             return
@@ -279,12 +279,12 @@ class DesktopActions:
         if self.browsing:
             return "图集中没有匹配的素材"
         if self.moves:
-            return "当前列表已分配，正在同步手机…"
+            return "当前列表已分配，正在移动文件…" if self.lib.local else "当前列表已分配，正在同步手机…"
         return "当前列表已整理完毕"
 
     def update_progress(self):
         syncing = bool(self.moves)
-        for button in (self.manage_btn, self.refresh_btn, self.multi_btn):
+        for button in (self.manage_btn, self.refresh_btn, self.multi_btn, self.home_btn):
             button.setEnabled(not syncing)
         self.add_album.setEnabled(not self.browsing and not syncing)
         self.undo.setEnabled(
@@ -314,7 +314,7 @@ class DesktopActions:
         if len(self.moves) >= 20:
             self.note("已有 20 项正在同步，请稍候再分类当前素材")
             return
-        if self.lib.source.sdk < 29:
+        if not self.lib.local and self.lib.source.sdk < 29:
             self.note("旧版系统仅支持浏览")
             return
         if path not in self.lib.albums or item.folder in self.lib.albums:
@@ -327,7 +327,9 @@ class DesktopActions:
         self.tab_labels()
         self.update_progress()
         self.select(None, self.pos)
-        self.note(f"「{path.rsplit('/', 1)[-1]}」已加入同步，可继续分类，请勿拔线")
+        self.note(
+            f"正在移至「{path.rsplit('/', 1)[-1]}」，可继续分类" + ("" if self.lib.local else "，请勿拔线")
+        )
         if len(self.moves) == 1:
             self.sync_next()
 
@@ -355,7 +357,7 @@ class DesktopActions:
                 if waiting:
                     detail += f"另有 {waiting} 项未执行，已返回待分类。"
                 if error:
-                    detail += "请刷新并核对手机中的位置，程序不会自动重试。"
+                    detail += "请刷新并核对文件位置，程序不会自动重试。"
                 self.note(detail)
                 self.alert(detail + "\n" + (error or outcome[1]))
                 return
@@ -392,11 +394,11 @@ class DesktopActions:
             if len(self.moves) > 1:
                 item, _ = self.moves.pop()
                 self.show_restored(item)
-                self.note("已取消尚未写入手机的分类")
+                self.note("已取消排队中的分类")
             else:
                 self.undo_requested = True
                 self.update_progress()
-                self.note("正在写入手机，确认成功后自动撤销")
+                self.note("正在移动，确认成功后自动撤销")
             return
         plans = [(after, before.folder) for _, before, after, _ in self.lib.last_action()]
         if plans:
@@ -435,9 +437,7 @@ class DesktopActions:
                 result = f"已{verb} {len(moved)} / {total} 项，剩余操作已停止"
                 self.note(result + ("，请刷新核对" if uncertain else ""))
                 if error:
-                    self.alert(
-                        result + "。\n" + error + ("\n请先刷新并核对手机相册。" if uncertain else "")
-                    )
+                    self.alert(result + "。\n" + error + ("\n请先刷新并核对文件位置。" if uncertain else ""))
             elif undo:
                 self.note(f"已撤销 {total} 项，素材已回到原目录")
             else:
@@ -456,9 +456,7 @@ class DesktopActions:
                 return
             self.note(f"正在{verb} {len(moved)} / {total}")
             item, folder = plans[len(moved)]
-            self.jobs.submit(
-                "device", lambda: lib.perform(item, folder, undo, batch, checked=True), advance
-            )
+            self.jobs.submit("device", lambda: lib.perform(item, folder, undo, batch, checked=True), advance)
 
         def prepared(_, error):
             if error:

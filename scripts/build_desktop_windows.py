@@ -3,7 +3,6 @@
 import hashlib
 import subprocess
 import zipfile
-from pathlib import Path
 
 from package_windows import ROOT, SHA256
 
@@ -43,8 +42,9 @@ def included(rel):
 def main():
     python = ROOT / ".tools/pywin.zip"
     if not python.exists():
-        from package_windows import URL
         import urllib.request
+
+        from package_windows import URL
 
         python.parent.mkdir(parents=True, exist_ok=True)
         urllib.request.urlretrieve(URL, python)
@@ -85,6 +85,8 @@ def main():
         files = [
             "README.md",
             "docs/workbench.png",
+            "docs/sources.png",
+            "docs/local-workbench.png",
             "docs/preferences.png",
             "requirements.txt",
             "main.py",

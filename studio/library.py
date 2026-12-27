@@ -126,6 +126,7 @@ class Library:
         self.items = {m.key: m for m in items}
         self.albums = list(dict.fromkeys(albums))
         self.source, self.store = source, store
+        self.local = getattr(source, "local", False) is True
         self.pinned = set()
         self.history = []
         self._paths = None
@@ -190,7 +191,10 @@ class Library:
         return result, queue
 
     def create(self, name):
-        folder = album_path(name)
+        if self.local:
+            folder = self.source.album_name(name)
+        else:
+            folder = album_path(name)
         if any(folder.casefold() == f.casefold() for f in self.folders()):
             raise ValueError("该目录已经存在，请在「管理图集」中勾选或换个名称。")
         if self.source:
@@ -198,6 +202,8 @@ class Library:
         return folder
 
     def folders(self):
+        if self.local:
+            return set(self.source.dirs) - {""}
         return set(self.albums) | {m.folder for m in self.items.values() if m.folder}
 
     @staticmethod
@@ -221,7 +227,7 @@ class Library:
                 raise ValueError(f"目标目录或批次中存在同名文件「{item.name}」，未移动。")
             targets.add(target)
             if self.source and (item.folder, self._pair(item)[1], not item.video) in self._pairs:
-                raise ValueError(f"「{item.name}」可能属于动态照片，请在手机相册内处理。")
+                raise ValueError(f"「{item.name}」可能属于动态照片，请先确认配对文件，避免拆分移动。")
 
     def perform(self, item, folder, undo=False, batch=None, checked=False):
         if self.items.get(item.key) != item:

@@ -69,18 +69,6 @@ LOGO = """<rect x="1" y="1" width="38" height="38" rx="11" fill="#435df1"/>
 <path d="M10 14L27 9l4 15-17 5z" fill="#aebeff"/>
 <rect x="9" y="14" width="21" height="16" rx="3" fill="#fff"/>
 <path d="M11 27l6-7 4 4 3-3 4 6z" fill="#455ef0"/><circle cx="24" cy="18" r="1.7" fill="#ff964f"/>"""
-PHONE = """<ellipse cx="122" cy="155" rx="86" ry="8" fill="#e5eaf9"/>
-<g transform="rotate(-10 105 80)"><rect x="65" y="12" width="80" height="141" rx="15" fill="#25304f"/>
-<rect x="69" y="16" width="72" height="132" rx="12" fill="#c9dcff"/>
-<path d="M69 89l28-38 24 31 20-19v53H69z" fill="#87a7fa"/>
-<path d="M69 108l35-32 37 34v25q0 13-12 13H81q-12 0-12-12z" fill="#415ae8"/>
-<circle cx="105" cy="23" r="3" fill="#243351"/><path d="M96 142h18" stroke="white" stroke-width="3"/></g>
-<g transform="rotate(10 165 88)"><rect x="117" y="60" width="93" height="72" rx="10" fill="#d8dff5"/>
-<rect x="115" y="56" width="93" height="72" rx="10" fill="white"/>
-<rect x="121" y="62" width="81" height="60" rx="5" fill="#e7ecff"/>
-<circle cx="181" cy="79" r="9" fill="#ffac5a"/>
-<path d="M121 107l25-25 24 25 12-11 20 17v4q0 5-5 5h-71q-5 0-5-5z" fill="#5269ed"/></g>
-<path d="M178 19v20M168 29h20M38 78v13M31 84h14" stroke="#8f9efa" stroke-width="4" stroke-linecap="round"/>"""
 
 STYLE = """
 QWidget {color:#1b263b; font-size:14px;}
@@ -88,6 +76,7 @@ QWidget#surface, QDialog, QMessageBox {background:#fff;}
 QWidget#canvas {background:#141821;}
 QWidget#bar {background:#f3f5f9; border-radius:10px;}
 QWidget#waiting {background:#f6f8fe;}
+QWidget#sourceCard {background:white; border:1px solid #e0e6f5; border-radius:16px;}
 QWidget#line {background:#e5e8ef;}
 QLabel {background:transparent;}
 QPushButton {border:none;background:transparent;padding:6px 9px;border-radius:7px;min-height:21px;}
@@ -271,7 +260,11 @@ class Tiles(QStyledItemDelegate):
                 p.drawText(r.adjusted(75, 10, -4, -26), LEFT, text)
                 p.setFont(font(12))
                 p.setPen(QColor(SOFT))
-                p.drawText(r.adjusted(75, 34, -8, -10), LEFT, f"{len(items):,} 项")
+                detail = f"{len(items):,} 项"
+                if self.view.show_parents and "/" in path:
+                    detail += " · " + path.rsplit("/", 1)[0]
+                detail = p.fontMetrics().elidedText(detail, Qt.TextElideMode.ElideMiddle, int(r.width() - 86))
+                p.drawText(r.adjusted(75, 34, -8, -10), LEFT, detail)
                 if path in self.view.pinned:
                     p.setBrush(QColor(BLUE))
                     p.setPen(QPen(QColor("white"), 1.5))
@@ -313,7 +306,7 @@ class Tiles(QStyledItemDelegate):
                     p.drawRoundedRect(b, 5, 5)
                     p.setPen(QColor("white"))
                     p.setFont(font(11, True))
-                    p.drawText(b, CENTER, "▶  " + clock(value.duration))
+                    p.drawText(b, CENTER, "▶  " + (clock(value.duration) if value.duration else "视频"))
         finally:
             p.restore()
 
@@ -325,6 +318,7 @@ class Rail(QListView):
 
     def __init__(self, album, thumb, clicked):
         super().__init__()
+        self.show_parents = False
         self.album = album
         self.marked, self.pinned = set(), set()
         self.multi = False

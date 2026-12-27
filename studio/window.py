@@ -3,8 +3,17 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import (
+    QBuffer,
+    QIODevice,
+    QObject,
+    QStandardPaths,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
+from PySide6.QtGui import QIcon, QKeySequence, QMovie, QShortcut
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
@@ -29,12 +38,12 @@ from .library import DEMO, demo_library
 from .options import Preferences
 from .phone import Phone, detect
 from .preview import Stream, VideoBuffer, decode
+from .sources import Sources
 from .widgets import (
     BLUE,
     CENTER,
     INK,
     LOGO,
-    PHONE,
     SOFT,
     STYLE,
     Photo,
@@ -51,13 +60,13 @@ from .widgets import (
 
 class Dispatch(QObject):
     done = Signal(object, object, object)
+    progress = Signal(int, int)
 
     def __init__(self):
         super().__init__()
         self.closed = False
         self.workers = {
-            k: ThreadPoolExecutor(n)
-            for k, n in (("monitor", 1), ("device", 1), ("preview", 2), ("thumb", 2))
+            k: ThreadPoolExecutor(n) for k, n in (("monitor", 1), ("device", 1), ("preview", 2), ("thumb", 2))
         }
         self.done.connect(self.finish, Qt.ConnectionType.QueuedConnection)
 
@@ -83,7 +92,7 @@ class Dispatch(QObject):
             pool.shutdown(wait=False, cancel_futures=True)
 
 
-class Window(QMainWindow, DesktopActions):
+class Window(QMainWindow, DesktopActions, Sources):
     WAITING_TITLE = "连接你的手机"
 
     def __init__(self, demo=False, directory=None):
@@ -100,11 +109,12 @@ class Window(QMainWindow, DesktopActions):
         self.save_position = QTimer(self)
         self.save_position.setSingleShot(True)
         self.save_position.timeout.connect(self.save)
-        self.busy = self.polling = self.focused = False
+        self.ready = self.busy = self.polling = self.focused = False
         self.failed = self.serial = None
         self.session = self.count = self.mode = 0
         self.desc = True
         self.key = None
+        self.gif = None
         self.queue = []
         self.cache, self.inflight = OrderedDict(), set()
         self.data = directory or Path(
@@ -120,6 +130,7 @@ class Window(QMainWindow, DesktopActions):
         self.buffer = None
         self.pages = QStackedWidget()
         self.setCentralWidget(self.pages)
+        self.jobs.progress.connect(self.scan_progress, Qt.ConnectionType.QueuedConnection)
         self.build_wait()
         self.build_work()
         self.apply_playback()
@@ -134,30 +145,26 @@ class Window(QMainWindow, DesktopActions):
         else:
             self.poll()
 
-    def build_wait(self):
-        self.waiting, col = box(False, 14, 26, "waiting")
-        self.pages.addWidget(self.waiting)
-        col.addStretch()
-        art = label("")
-        art.setPixmap(svg(PHONE, 240, 170, "0 0 240 170"))
-        col.addWidget(art, 0, CENTER)
-        self.title = label(self.WAITING_TITLE, 26, INK, True)
-        col.addWidget(self.title, 0, CENTER)
-        self.connection = label("正在检查 USB 连接…", 14, SOFT)
-        self.connection.setFixedSize(620, 64)
-        self.connection.setWordWrap(True)
-        self.connection.setAlignment(CENTER)
-        col.addWidget(self.connection, 0, CENTER)
-        col.addSpacing(5)
-        row, r = box()
-        self.retry = button("重新检测", self.retry_poll, "reload", style="primary")
-        self.try_demo = button("体验演示", self.demo, "play", "仅操作内置示例，不连接手机")
-        r.addWidget(self.retry)
-        r.addWidget(self.try_demo)
-        r.addWidget(button("", self.settings, "gear", "设置"))
-        col.addWidget(row, 0, CENTER)
-        col.addStretch()
-        col.addWidget(label("素材整理助手    ·    仅在本机处理", 12, SOFT), 0, CENTER)
+    def dropped_folder(self, event):
+        if self.busy or self.moves or self.pages.currentWidget() != self.waiting:
+            return None
+        urls = event.mimeData().urls()
+        if len(urls) == 1 and urls[0].isLocalFile():
+            path = Path(urls[0].toLocalFile())
+            if path.is_dir():
+                return path
+
+    def dragEnterEvent(self, event):
+        if self.dropped_folder(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+
+    def dropEvent(self, event):
+        path = self.dropped_folder(event)
+        if path:
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+            self.open_folder(path)
 
     def build_work(self):
         self.work, layout = box(False, 0, 0, "surface")
@@ -183,11 +190,11 @@ class Window(QMainWindow, DesktopActions):
         h.addStretch()
         self.undo = button("撤销", self.revert, "undo", "撤销上一次分类  Ctrl / ⌘ Z")
         h.addWidget(self.undo)
-        self.refresh_btn = button("", self.reload, "reload", "重新扫描手机或重置演示")
+        self.refresh_btn = button("", self.reload, "reload", "刷新当前素材库或重置演示")
         h.addWidget(self.refresh_btn)
-        self.exit_demo = button("退出演示", self.disconnect, "exit")
+        self.home_btn = button("返回首页", self.home, "exit", "返回首页，切换素材来源")
         h.addWidget(button("", self.settings, "gear", "设置"))
-        h.addWidget(self.exit_demo)
+        h.addWidget(self.home_btn)
         layout.addWidget(self.header)
         layout.addWidget(line())
         self.split = b = QSplitter(Qt.Orientation.Horizontal)
@@ -218,7 +225,7 @@ class Window(QMainWindow, DesktopActions):
         self.alist.dropped.connect(self.reorder)
         l.addWidget(self.alist, 1)
         l.addWidget(line())
-        self.manage_btn = button("管理图集", self.manage, "settings", "选择手机上已经建好的图集")
+        self.manage_btn = button("管理图集", self.manage, "settings", "选择已有目录作为图集")
         l.addWidget(self.manage_btn)
         self.back_btn = button("返回待分类", lambda: self.browse(), "prev", "结束浏览  Esc", "primary")
         l.addWidget(self.back_btn)
@@ -228,6 +235,8 @@ class Window(QMainWindow, DesktopActions):
         self.name = label("", 13, "#e6ebf7", True)
         self.name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         t.addWidget(self.name, 1)
+        self.reveal_btn = button("", self.reveal, "folder", "在电脑中显示文件位置", "dark")
+        t.addWidget(self.reveal_btn)
         self.tools = []
         for glyph, fn, tip in [
             ("minus", lambda: self.photo.zoom(0.8), "缩小"),
@@ -374,7 +383,7 @@ class Window(QMainWindow, DesktopActions):
         self.layout_widths()
         self.brand.setVisible(w >= 950)
         self.undo.setText("撤销" if w >= 910 else "")
-        self.exit_demo.setText("退出演示" if w >= 900 else "退出")
+        self.home_btn.setText("返回首页" if w >= 900 else "首页")
         self.tab_labels()
 
     def tab_labels(self):
@@ -392,16 +401,19 @@ class Window(QMainWindow, DesktopActions):
         self.status.setToolTip(msg)
 
     def retry_poll(self):
+        self.monitor_phone = True
+        self.connection.setText("正在检查 USB 连接…")
         self.failed = None
         self.poll()
 
     def poll(self):
         if (
-            self.polling
+            not self.monitor_phone
+            or self.polling
             or self.moves
             or self.busy
             or QApplication.activeModalWidget()
-            or (self.lib and not self.lib.source)
+            or (self.lib and (not self.lib.source or self.lib.local))
         ):
             return
         self.polling = True
@@ -415,7 +427,11 @@ class Window(QMainWindow, DesktopActions):
                 if self.lib:
                     self.disconnect()
                 self.failed = None
-                self.connection.setText(error)
+                if "未找到 ADB" in error:
+                    self.connection.setText("手机连接需要安装 ADB，整理本地文件夹无需安装。")
+                else:
+                    self.connection.setText(error)
+                self.connection.setToolTip(error)
             elif adb.serial != self.serial and self.failed != adb.serial:
                 if self.lib:
                     self.disconnect()
@@ -445,6 +461,8 @@ class Window(QMainWindow, DesktopActions):
     def set_busy(self, busy):
         self.busy = busy
         self.retry.setEnabled(not busy)
+        self.choose_btn.setEnabled(not busy)
+        self.recent_btn.setEnabled(not busy and bool(self.recent_paths()))
         self.try_demo.setEnabled(not busy)
         self.header.setEnabled(not busy)
         self.left.setEnabled(not busy)
@@ -457,8 +475,10 @@ class Window(QMainWindow, DesktopActions):
             self.save()
         self.session += 1
         self.stop_video()
+        self.ready = False
         self.buffer = self.browsing = None
         self.lib = self.serial = self.failed = None
+        self.connection.setToolTip("")
         self.queue = []
         self.key = None
         self.cache.clear()
@@ -484,11 +504,13 @@ class Window(QMainWindow, DesktopActions):
         self.browsing = None
         self.groups = {}
         self.cache.clear()
-        self.serial = lib.source.adb.serial if lib.source else None
+        self.serial = lib.source.adb.serial if lib.source and not lib.local else None
         self.stop_video()
-        self.exit_demo.setVisible(not lib.source)
+        self.reveal_btn.setVisible(lib.local)
         self.tag.setText(lib.source.label[:22] if lib.source else "演示模式 · 本地示例")
-        if lib.source:
+        if lib.local:
+            self.tag.setToolTip(str(lib.source.root))
+        elif lib.source:
             info = lib.source.info
             self.tag.setToolTip(
                 f"{info['model'] or '型号未知'}  ·  ColorOS {info['coloros'] or '未知'}  ·  Android {info['android'] or '未知'}"
@@ -510,7 +532,19 @@ class Window(QMainWindow, DesktopActions):
         self.pages.setCurrentWidget(self.work)
         self.layout_widths()
         self.note("点击左侧图集或按数字键分类，完成后自动显示下一条")
-        if lib.source:
+        if lib.local:
+            self.note("点击图集会移动本地原文件，可撤销")
+            if not self.configured and lib.folders():
+                self.manage()
+            elif not self.configured:
+                self.configured = True
+                self.save()
+                self.note("点击左上角加号创建图集，分类会移动本地原文件")
+            if lib.pending:
+                self.alert("上次的移动未能确认，请核对以下文件的位置。\n" + "\n".join(lib.pending[:6]))
+            if lib.source.skipped:
+                self.note(f"已跳过 {lib.source.skipped} 个链接、不可读或不支持的项目")
+        elif lib.source:
             self.note("点击左侧图集会直接移动手机原文件，可撤销")
             if not self.configured:
                 self.manage()
@@ -526,7 +560,9 @@ class Window(QMainWindow, DesktopActions):
     def reload(self):
         if self.moves or self.busy or not self.lib:
             return
-        if self.lib.source:
+        if self.lib.local:
+            self.open_folder(self.lib.source.root)
+        elif self.lib.source:
             self.save()
             self.load(self.lib.source.adb)
         else:
@@ -559,14 +595,18 @@ class Window(QMainWindow, DesktopActions):
         layout = QVBoxLayout(dialog)
         layout.addWidget(label("勾选自己创建的图集", 18, INK, True))
         tip = label(
-            "勾选的目录显示在左侧，其余目录的素材进入待分类。保存选择不移动文件。返回工作台后，单击左侧图集会移动当前原文件。",
+            (
+                "勾选的文件夹显示在左侧。每层目录单独选择，根目录和未勾选目录中的素材进入待分类。保存选择不会移动文件，点击图集会移动原文件。"
+                if lib.local
+                else "勾选的目录显示在左侧，其余目录的素材进入待分类。保存选择不移动文件。返回工作台后，单击左侧图集会移动当前原文件。"
+            ),
             13,
             SOFT,
         )
         tip.setWordWrap(True)
         layout.addWidget(tip)
         search = QLineEdit()
-        search.setPlaceholderText("查找手机目录")
+        search.setPlaceholderText("查找本地目录" if lib.local else "查找手机目录")
         layout.addWidget(search)
         paths = QListWidget()
         choices = []
@@ -596,7 +636,11 @@ class Window(QMainWindow, DesktopActions):
         name, ok = QInputDialog.getText(
             self,
             "新建图集",
-            "图集名称（在 Pictures 下创建）" if lib.source else "图集名称",
+            "图集名称（在当前素材库根目录创建）"
+            if lib.local
+            else "图集名称（在 Pictures 下创建）"
+            if lib.source
+            else "图集名称",
         )
         if not ok or self.lib is not lib:
             return
@@ -613,7 +657,13 @@ class Window(QMainWindow, DesktopActions):
             self.save()
             self.rebuild(self.key)
             self.alist.scrollToBottom()
-            self.note("已创建图集。手机相册可能在移入首条素材后显示。" if lib.source else "已创建演示图集")
+            self.note(
+                "已创建本地文件夹 " + path
+                if lib.local
+                else "已创建图集。手机相册可能在移入首条素材后显示。"
+                if lib.source
+                else "已创建演示图集"
+            )
 
         self.jobs.submit("device", lambda: lib.create(name), finish)
 
@@ -630,10 +680,9 @@ class Window(QMainWindow, DesktopActions):
             return
         text = self.search.text().casefold()
         rows = [
-            (p, self.groups.get(p, []), i)
-            for i, p in enumerate(self.lib.albums, 1)
-            if text in p.rsplit("/", 1)[-1].casefold()
+            (p, self.groups.get(p, []), i) for i, p in enumerate(self.lib.albums, 1) if text in p.casefold()
         ]
+        self.alist.show_parents = self.lib.local
         self.alist.pinned = self.lib.pinned
         self.alist.active = self.browsing
         self.alist.rows.reset(rows)
@@ -659,7 +708,8 @@ class Window(QMainWindow, DesktopActions):
         if not self.desc:
             self.queue.reverse()
         self.sortbtn.setIcon(icon("up" if self.desc else "down"))
-        self.sortbtn.setToolTip("最新拍摄在前，点击反转" if self.desc else "最早拍摄在前，点击反转")
+        field = "修改" if self.lib.local else "拍摄"
+        self.sortbtn.setToolTip(("最新" if self.desc else "最早") + field + "在前，点击反转")
         self.update_progress()
         self.albums()
         self.alist.verticalScrollBar().setValue(scroll)
@@ -687,6 +737,7 @@ class Window(QMainWindow, DesktopActions):
             self.cache.get((m.key, True)) if m and not m.video else None,
             "正在加载预览…" if m else self.empty_message(),
         )
+        self.reveal_btn.setEnabled(bool(m))
         self.name.setText("")
         self.ready = False
         if not m:
@@ -748,8 +799,7 @@ class Window(QMainWindow, DesktopActions):
             self.cache.move_to_end(key)
             image = self.cache[key]
             if not thumb and self.key == m.key:
-                self.photo.display(image, "无法预览此素材，请检查连接或文件格式。")
-                self.ready = bool(image)
+                self.display_image(m, image)
             return image
         if task in self.inflight:
             return
@@ -805,10 +855,39 @@ class Window(QMainWindow, DesktopActions):
                 self.rail.viewport().update()
                 self.alist.viewport().update()
             if not thumb and self.key == m.key:
-                self.photo.display(image, "无法预览此素材，请检查连接或文件格式。")
-                self.ready = bool(image)
+                self.display_image(m, image)
 
         self.jobs.submit("thumb" if thumb else "preview", work, done)
+
+    def display_image(self, item, image):
+        self.photo.display(image, "无法预览此素材，请检查连接或文件格式。")
+        self.ready = bool(image)
+        if not (
+            image and self.lib.local and item.name.lower().endswith(".gif") and item.size <= 32 * 1024**2
+        ):
+            return
+        # Feed the animation from memory to avoid holding open a file about to move.
+        session, source = self.session, self.buffer
+
+        def play(data, error):
+            if error or session != self.session or self.key != item.key or self.gif or self.busy:
+                return
+            buffer = QBuffer()
+            buffer.setData(data)
+            buffer.open(QIODevice.OpenModeFlag.ReadOnly)
+            self.gif = movie = QMovie(buffer, b"gif", self)
+            buffer.setParent(movie)
+            movie.setScaledSize(image.size())
+
+            def frame(_):
+                if self.gif is movie:
+                    self.photo.image = movie.currentImage()
+                    self.photo.update()
+
+            movie.frameChanged.connect(frame)
+            movie.start()
+
+        self.jobs.submit("preview", lambda: source.read(item, 0, item.size), play)
 
     def step(self, delta):
         if not self.busy and self.queue:
@@ -830,6 +909,10 @@ class Window(QMainWindow, DesktopActions):
         self.player.pause() if self.player.isPlaying() else self.player.play()
 
     def stop_video(self):
+        if self.gif:
+            self.gif.stop()
+            self.gif.deleteLater()
+            self.gif = None
         self.player.stop()
         self.player.setSource(QUrl())
         if self.stream:
@@ -868,13 +951,14 @@ class Window(QMainWindow, DesktopActions):
 
     def closeEvent(self, event):
         if self.moves:
-            self.note("正在同步手机，请等同步完成后再退出或拔线")
+            self.note("正在移动文件，请等完成后再退出")
             event.ignore()
             return
         if self.busy and self.lib and self.pages.currentWidget() == self.work:
             self.note("正在处理，请完成后退出")
             event.ignore()
             return
+        self.stop_scan()
         self.timer.stop()
         self.opts.save()
         self.save()
