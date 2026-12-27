@@ -93,6 +93,8 @@ def main():
             "docs/THIRD_PARTY_NOTICES.md",
             "docs/sources.json",
             "docs/workbench.png",
+            "docs/reclassify.png",
+            "docs/v0.4.0-validation.md",
             "docs/sources.png",
             "docs/local-workbench.png",
             "docs/preferences.png",

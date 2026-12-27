@@ -25,7 +25,7 @@ def self_test(app, window):
 
     def check():
         nonlocal step
-        if window.busy or window.moves or (step != 4 and not window.ready):
+        if window.busy or window.moves or (step not in (4, 6, 7) and not window.ready):
             return
         if step == 0 and window.key == "p0":
             window.apply_layout(PRESETS["多列网格"])
@@ -46,8 +46,19 @@ def self_test(app, window):
             window.rebuild()
             window.assign(album)
         elif step == 4 and target.is_file() and not file.exists():
+            other = window.lib.create("重新分类")
+            window.lib.albums.append(other)
+            window.lib.bind(other, "K")
+            window.sort("name", False)
+            window.set_sources(window.lib.albums)
+        elif step == 5 and window.source_albums:
+            window.activate_album("K")
+        elif step == 6 and (root / "重新分类" / file.name).is_file() and not window.queue:
             window.revert()
-        elif step == 5 and not window.lib.history and not target.exists():
+        elif step == 7 and target.is_file() and len(window.queue) == 1:
+            window.set_sources()
+            window.revert()
+        elif step == 8 and not window.lib.history and not target.exists():
             app.exit(0 if file.read_bytes() == (DEMO / "01.jpg").read_bytes() else 3)
         else:
             return

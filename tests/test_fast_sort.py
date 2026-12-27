@@ -89,6 +89,30 @@ class FastSortTests(unittest.TestCase):
         self.w.deleteLater()
         QTest.qWait(5)
 
+    def test_reclassify_keeps_pending_and_completed_moves_separate(self):
+        w=self.w
+        item=replace(self.src.files["p0"],folder=self.a)
+        self.src.files[item.key]=item
+        w.start(Library(list(self.src.files.values()),[self.a,self.b],self.src,w.lib.store))
+        w.set_sources([self.a,self.b])
+        self.wait(lambda:w.ready)
+        w.assign(self.b)
+        self.wait(lambda:bool(self.src.calls))
+        self.assertFalse(w.queue)
+        self.assertEqual(w.groups[self.a],[item])
+        w.set_sources()
+        self.assertTrue(w.source_albums)
+        self.src.release.set()
+        self.wait(lambda:not w.moves)
+        self.assertFalse(w.groups[self.a])
+        self.assertEqual(len(w.groups[self.b]),1)
+        w.rebuild()
+        self.assertFalse(w.queue)
+        w.revert()
+        self.wait(lambda:not w.busy)
+        self.assertEqual(w.queue,[item])
+        self.assertEqual(self.src.calls,[("p0",self.b),("p0",self.a)])
+
     def test_single_undo_preserves_reversed_order_without_model_reset(self):
         w = self.w
         self.src.release.set()

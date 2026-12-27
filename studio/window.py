@@ -35,7 +35,8 @@ from PySide6.QtWidgets import (
 
 from .actions import DesktopActions
 from .cache import Thumbnails
-from .library import DEMO, demo_library
+from .classification import Classification
+from .library import ALBUM_KEYS, DEMO, demo_library
 from .options import Preferences
 from .phone import Phone, detect
 from .preview import FrameGrabber, Stream, VideoBuffer, decode
@@ -70,7 +71,13 @@ class Dispatch(QObject):
         self.closed = False
         self.workers = {
             k: ThreadPoolExecutor(n)
-            for k, n in (("monitor", 1), ("updates", 1), ("device", 1), ("preview", 2), ("thumb", 2))
+            for k, n in (
+                ("monitor", 1),
+                ("updates", 1),
+                ("device", 1),
+                ("preview", 2),
+                ("thumb", 2),
+            )
         }
         self.done.connect(self.finish, Qt.ConnectionType.QueuedConnection)
 
@@ -96,7 +103,7 @@ class Dispatch(QObject):
             pool.shutdown(wait=False, cancel_futures=True)
 
 
-class Window(QMainWindow, Workspace, DesktopActions, Sources):
+class Window(QMainWindow, Workspace, DesktopActions, Sources, Classification):
     WAITING_TITLE = "连接你的手机"
 
     def __init__(self, demo=False, directory=None):
@@ -107,6 +114,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.setMinimumSize(740, 480)
         self.jobs = Dispatch()
         self.shortcuts = []
+        self.setup_classification()
         self.lib = self.stream = None
         self.frames = None
         self.frame_tasks = deque()
@@ -150,6 +158,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.apply_playback()
         self.setup_keys()
         self.search.installEventFilter(self)
+        self.init_media_drag()
         self.resize(1260, 800)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
@@ -249,7 +258,13 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         l.addWidget(self.album_line)
         self.manage_btn = button("管理图集", self.manage, "settings", "选择已有目录作为图集")
         l.addWidget(self.manage_btn)
-        self.back_btn = button("返回待分类", lambda: self.browse(), "prev", "结束浏览  Esc", "primary")
+        self.back_btn = button(
+            "返回待分类",
+            lambda: self.browse() if self.browsing else self.set_sources(),
+            "prev",
+            "结束浏览  Esc",
+            "primary",
+        )
         l.addWidget(self.back_btn)
         self.middle, mid = box(False, 0, 0, "canvas")
         b.addWidget(self.middle)
@@ -324,8 +339,11 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         mid.addWidget(nav)
         self.right, r = box(False, 0, (0, 12, 0, 0))
         b.addWidget(self.right)
-        rh, rt = box(True, 0, (14, 0, 8, 7))
-        self.rail_title = label("待分类", 15, INK, True)
+        rh, rt = box(True, 0, (6, 0, 4, 7))
+        self.rail_title = button("待分类 ▾", self.choose_sources, tip="选择待分类来源")
+        self.rail_title.setStyleSheet(
+            "QPushButton {font-size:14px;font-weight:600;padding:5px 3px;} QPushButton:hover {background:#edf1fc;color:#354fdb;}"
+        )
         rt.addWidget(self.rail_title)
         rt.addStretch()
         self.multi_btn = button(
@@ -336,7 +354,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         )
         self.multi_btn.setCheckable(True)
         rt.addWidget(self.multi_btn)
-        self.sortbtn = button("", self.sort, "up", "最新拍摄在前，点击反转")
+        self.sortbtn = button("", self.sort_menu, "up", "排序方式")
         rt.addWidget(self.sortbtn)
         self.rail_head = rh
         r.addWidget(rh)
@@ -386,14 +404,16 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
             ("Ctrl+A", self.all_items),
         ]:
             self.shortcut(key, fn)
-        for i in range(9):
-            self.shortcut(
-                str(i + 1),
-                lambda i=i: self.assign(self.lib.albums[i]) if i < len(self.lib.albums) else None,
-            )
+        for key in ALBUM_KEYS:
+            self.shortcut(key, lambda key=key: self.activate_album(key))
 
     def eventFilter(self, obj, event):
-        if obj is self.search and event.type() in (event.Type.FocusIn, event.Type.FocusOut):
+        if obj is not self.search and self.media_event(obj, event):
+            return True
+        if obj is self.search and event.type() in (
+            event.Type.FocusIn,
+            event.Type.FocusOut,
+        ):
             for shortcut in self.shortcuts:
                 shortcut.setEnabled(event.type() == event.Type.FocusOut)
         return super().eventFilter(obj, event)
@@ -407,6 +427,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
                 action()
                 if self.lib
                 and not self.busy
+                and (self.drag_origin is None or action == self.escape)
                 and not self.search.hasFocus()
                 and (not self.editing or action == self.escape)
                 else None
@@ -507,6 +528,8 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.right.setEnabled(not busy)
 
     def reset_session(self):
+        self.cancel_drag()
+        self.setup_classification()
         self.session += 1
         self.frame_tasks.clear()
         self.inflight.clear()
@@ -571,13 +594,16 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.configured = "albums" in pref or lib.store is None
         self.mode = pref.get("mode", 0)
         self.desc = pref.get("desc", True)
+        field = pref.get("sort_field")
+        if isinstance(field, str) and field in self.sort_fields() and field != lib.sort_field:
+            lib.sort_items(field)
         self.count = 0
         self.blocked = False
         self.key = None
         self.rebuild(pref.get("key"))
         self.pages.setCurrentWidget(self.work)
         self.load_workspace()
-        self.note("点击图集或按数字键分类，完成后自动显示下一条")
+        self.note("点击图集、拖放素材或按快捷键分类，完成后自动显示下一条")
         if lib.local:
             self.note("点击图集会移动本地原文件，可撤销")
             if not self.configured and lib.folders():
@@ -618,12 +644,16 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.save_position.stop()
         if self.lib and self.lib.store and self.configured:
             key, mode, desc = self.resume if self.browsing else (self.key, self.mode, self.desc)
+            if self.pending_position is not None:
+                key, mode = self.pending_position
             try:
                 self.lib.store.save(
                     {
                         "albums": self.lib.albums,
                         "pinned": sorted(self.lib.pinned),
                         "covers": self.lib.covers,
+                        "sort_field": self.lib.sort_field,
+                        "bindings": self.lib.bindings,
                         "mode": mode,
                         "desc": desc,
                         "key": key,
@@ -636,6 +666,8 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         QMessageBox.warning(self, "素材整理助手", msg)
 
     def manage(self):
+        if self.source_albums:
+            return
         lib = self.lib
         if not lib or self.busy or self.browsing or self.moves:
             return
@@ -676,6 +708,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
             self.configured = True
             lib.albums = [opt.text() for opt in choices if opt.checkState() == Qt.CheckState.Checked]
             lib.pinned.intersection_update(lib.albums)
+            lib.bindings = {p: k for p, k in lib.bindings.items() if p in lib.albums}
             self.save()
             self.rebuild(self.key)
 
@@ -721,23 +754,20 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.mode = mode
         self.rebuild()
 
-    def sort(self):
-        self.desc = not self.desc
-        self.rebuild()
-
     def albums(self):
         if not self.lib:
             return
         text = self.search.text().casefold()
-        rows = [
-            (p, self.groups.get(p, []), i) for i, p in enumerate(self.lib.albums, 1) if text in p.casefold()
-        ]
+        keys = self.lib.album_keys()
+        self.by_key = {k: p for p, k in keys.items() if k}
+        rows = [(p, self.groups.get(p, []), keys[p]) for p in self.lib.albums if text in p.casefold()]
         self.alist.show_parents = self.lib.local
         self.alist.pinned = self.lib.pinned
         self.alist.covers = {
             p: m for p, k in self.lib.covers.items() if (m := self.lib.items.get(k)) and m.folder == p
         }
         self.alist.active = self.browsing
+        self.alist.sources = self.source_albums if not self.browsing else frozenset()
         self.alist.rows.reset(rows)
         self.empty_albums.setVisible(not rows)
         self.empty_albums.setText("没有匹配的图集" if text else "请新建或勾选图集")
@@ -745,15 +775,20 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
     def rebuild(self, key=None, fallback=0):
         scroll = self.alist.verticalScrollBar().value()
         self.groups, queue = self.lib.groups()
+        if self.source_albums and not self.browsing:
+            queue = [
+                m
+                for k in self.lib.order
+                if (m := self.lib.items[k]).folder == self.origins.get(k)
+                or (self.include_pending and m.folder not in self.groups)
+            ]
         if self.moves:
             waiting = {item.key for item, _ in self.moves}
             queue = [item for item in queue if item.key not in waiting]
         if self.browsing:
             queue = self.groups[self.browsing]
-        self.rail_title.setText("图集内容" if self.browsing else "待分类")
+        self.update_source_title()
         self.multi_btn.setVisible(not self.browsing)
-        self.back_btn.setVisible(bool(self.browsing))
-        self.manage_btn.setVisible(not self.browsing)
         videos = sum(m.video for m in queue)
         self.totals = (len(queue), len(queue) - videos, videos)
         self.tab_labels()
@@ -761,8 +796,10 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         if not self.desc:
             self.queue.reverse()
         self.sortbtn.setIcon(icon("up" if self.desc else "down"))
-        field = "修改" if self.lib.local else "拍摄"
-        self.sortbtn.setToolTip(("最新" if self.desc else "最早") + field + "在前，点击反转")
+        field = self.sort_fields()[self.lib.sort_field]
+        sort_tip = f"排序方式 · {field} · " + ("降序" if self.desc else "升序")
+        self.sortbtn.setToolTip(sort_tip)
+        self.sortbtn.setAccessibleName(sort_tip)
         self.update_progress()
         self.albums()
         self.alist.verticalScrollBar().setValue(scroll)
@@ -811,6 +848,8 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         except (OSError, ValueError, OverflowError):
             date = ""
         title = f"{m.name}     {date}    ·    {m.size / 1048576:.1f} MB"
+        if self.source_albums or self.browsing:
+            title = f"{m.folder or '根目录'}   /   {title}"
         self.name.setText(title)
         self.name.setToolTip(m.path + "\n" + title)
         if m.video:
@@ -925,7 +964,11 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
             def decoded(value):
                 if value and session == self.session and self.disk.limit:
                     digest = self.disk.key(device, m)
-                    self.jobs.submit("thumb", lambda: self.disk.put(digest, value, epoch), lambda *_: None)
+                    self.jobs.submit(
+                        "thumb",
+                        lambda: self.disk.put(digest, value, epoch),
+                        lambda *_: None,
+                    )
                 done(value, None if value else "无法提取视频首帧")
 
             self.frame_tasks.append((session, src, m, decoded))
@@ -1045,7 +1088,10 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
 
     def play_icon(self, state):
         self.play.setIcon(
-            icon("pause" if state == QMediaPlayer.PlaybackState.PlayingState else "play", "#fff")
+            icon(
+                "pause" if state == QMediaPlayer.PlaybackState.PlayingState else "play",
+                "#fff",
+            )
         )
 
     def video_error(self, error, message):

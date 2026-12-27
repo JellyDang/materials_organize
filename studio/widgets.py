@@ -220,7 +220,10 @@ class Rows(QAbstractListModel):
         return len(self.values)
 
     def data(self, index, role):
-        if index.isValid() and role in (Qt.ItemDataRole.ToolTipRole, Qt.ItemDataRole.AccessibleTextRole):
+        if index.isValid() and role in (
+            Qt.ItemDataRole.ToolTipRole,
+            Qt.ItemDataRole.AccessibleTextRole,
+        ):
             v = self.values[index.row()]
             return v[0] if isinstance(v, tuple) else v.path
 
@@ -258,7 +261,11 @@ class Tiles(QStyledItemDelegate):
         stack = style in ("large", "grid") and (not view.strip or r.height() >= 92)
         compact = style == "compact" or (view.strip and r.height() < 60)
         selected = view.active == path
-        if hover or selected or view.strip:
+        if view.drop_target == path:
+            p.setPen(QPen(QColor(BLUE), 2))
+            p.setBrush(QColor("#e1e8ff"))
+            p.drawRoundedRect(r.adjusted(4, 2, -4, -2), 9, 9)
+        elif hover or selected or view.strip:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor("#e7ecff" if hover or selected else "#f2f5fb"))
             p.drawRoundedRect(r.adjusted(5, 3, -5, -3), 9, 9)
@@ -272,10 +279,16 @@ class Tiles(QStyledItemDelegate):
             x, y = r.center().x() - side / 2, r.top() + 6
         if cfg.covers:
             target = QRectF(x, y, side, side)
-            cropped(p, self.thumb(view.covers.get(path) or items[0]) if items else None, target, 7)
+            cropped(
+                p,
+                self.thumb(view.covers.get(path) or items[0]) if items else None,
+                target,
+                7,
+            )
             if not items:
                 icon("folder", BLUE).paint(
-                    p, target.adjusted(side * 0.2, side * 0.2, -side * 0.2, -side * 0.2).toRect()
+                    p,
+                    target.adjusted(side * 0.2, side * 0.2, -side * 0.2, -side * 0.2).toRect(),
                 )
         if path in view.pinned:
             cx = x + side - 5 if cfg.covers else r.left() + 7
@@ -284,7 +297,7 @@ class Tiles(QStyledItemDelegate):
             p.setBrush(QColor(BLUE))
             p.drawEllipse(QPointF(cx, cy), 6, 6)
             icon("pin", "#fff").paint(p, QRectF(cx - 5, cy - 5, 10, 10).toRect())
-        number = cfg.numbers and num <= 9
+        number = cfg.numbers and bool(num)
         badge = hover or number
         bx = r.right() - 32
         by = r.top() + 5 if stack and cfg.covers else r.center().y() - 11
@@ -303,6 +316,8 @@ class Tiles(QStyledItemDelegate):
         reserve = 36 if badge and not (stack and cfg.covers) else 10
         space = max(1, int(r.right() - start - reserve))
         detail = f"{len(items):,} 项" if cfg.counts else ""
+        if path in view.sources:
+            detail = "来源" if compact or not detail else "来源 · " + detail
         if view.show_parents and "/" in path and not compact:
             detail = (detail + " · " if detail else "") + path.rsplit("/", 1)[0]
         single = compact or not detail
@@ -312,7 +327,7 @@ class Tiles(QStyledItemDelegate):
             else r.center().y() - (cfg.font + 6 + (0 if single else 18)) / 2
         )
         p.setFont(font(cfg.font, True))
-        p.setPen(QColor(INK))
+        p.setPen(QColor(BLUE if path in view.sources else INK))
         align = CENTER if stack and cfg.covers else LEFT
         text = path.rsplit("/", 1)[-1]
         extra = min(space // 2, 34) if compact and detail else 0
@@ -395,7 +410,9 @@ class Tiles(QStyledItemDelegate):
                 p.drawRoundedRect(b, 5, 5)
                 p.setPen(QColor("#fff"))
                 p.drawText(
-                    b, CENTER, p.fontMetrics().elidedText(stamp, Qt.TextElideMode.ElideRight, int(width))
+                    b,
+                    CENTER,
+                    p.fontMetrics().elidedText(stamp, Qt.TextElideMode.ElideRight, int(width)),
                 )
         for i, text in enumerate(details):
             p.setPen(QColor(INK if cfg.filename and not i else SOFT))
@@ -414,7 +431,11 @@ class Tiles(QStyledItemDelegate):
             value = index.model().values[index.row()]
             if self.album:
                 self.album_tile(
-                    p, r, value, bool(option.state & QStyle.StateFlag.State_MouseOver), index.row()
+                    p,
+                    r,
+                    value,
+                    bool(option.state & QStyle.StateFlag.State_MouseOver),
+                    index.row(),
                 )
             else:
                 self.media_tile(p, r, value, index.row())
@@ -438,6 +459,8 @@ class Rail(QListView):
         self.show_parents = False
         self.album = album
         self.marked, self.pinned = set(), set()
+        self.sources = frozenset()
+        self.drop_target = None
         self.multi = False
         self.active = self.pressed_at = self.drop_mark = None
         self.rows = Rows(self)
@@ -452,7 +475,9 @@ class Rail(QListView):
         self.action = clicked
         self.setSelectionMode(QListView.SelectionMode.NoSelection)
         self.setToolTip(
-            "拖动图集排序，右键查看内容或置顶" if album else "按住 Ctrl / ⌘ 多选，按住 Shift 连选"
+            "拖动图集排序，右键查看内容、重新分类或设置快捷键"
+            if album
+            else "拖到图集分类，Ctrl / ⌘ 多选，Shift 连选"
         )
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -641,5 +666,9 @@ class Photo(QWidget):
         else:
             p.setPen(QColor("#c6cedf"))
             p.setFont(font(15))
-            p.drawText(self.rect().adjusted(18, 0, -18, 0), CENTER | Qt.TextFlag.TextWordWrap, self.message)
+            p.drawText(
+                self.rect().adjusted(18, 0, -18, 0),
+                CENTER | Qt.TextFlag.TextWordWrap,
+                self.message,
+            )
         p.end()

@@ -1,4 +1,4 @@
-# 素材整理助手 v0.3.1 第三方组件与版权声明
+# 素材整理助手 v0.4.0 第三方组件与版权声明
 
 本应用使用 Qt for Python、Qt、FFmpeg、libheif 和 libde265 等动态库。你可以依照各自的许可获取源码、修改、替换、重新链接并运行修改后的库，也可以为调试这些修改进行必要的逆向工程。项目自定义许可中的打包、分发和销售限制不限制这些权利。第三方作品的版权归各自权利人所有。
 
@@ -6,9 +6,11 @@
 
 进入「关于 → 使用协议」可离线选择声明、许可全文和源码地址。Windows 文件位于 docs 目录，Mac 文件位于应用包 Contents/Resources/docs 目录。Windows 的 Python 及 Pillow 原文另见 runtime/LICENSE.txt 和 runtime/pillow-12.3.0.dist-info/licenses/LICENSE。
 
-发布时请将 MaterialsOrganize-ThirdParty-Sources.zip 放在两个应用包旁，供用户免费获取，校验值在 SHA256SUMS.txt。源码包内含上游源码压缩包、本声明、许可全文及 sources.json。也可按 sources.json 中的 HTTPS 地址分别下载，用对应 SHA-256 核验。如需报告缺失文件，请通过项目 Issues 联系维护者。
+发布时请将 MaterialsOrganize-ThirdParty-Sources.zip 与同版本的应用包一同发布，供用户免费获取，校验值在 SHA256SUMS.txt。源码包内含上游源码压缩包、本声明、许可全文及 sources.json。也可按 sources.json 中的 HTTPS 地址分别下载，用对应 SHA-256 核验。如需报告缺失文件，请通过项目 Issues 联系维护者。
 
 项目地址 https://github.com/JellyDang/materials_organize
+
+Windows 独立启动器包含与便携版一致的 ZIP。启动器由项目自有 C 代码编译，调用系统的 tar.exe 解压。Mac DMG 内的应用与 Mac 更新包一致。Zig、ds-store、mac-alias 和 pefile 仅用于构建或检查，不需要用户另行安装。
 
 ## 组件清单
 

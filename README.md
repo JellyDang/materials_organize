@@ -1,35 +1,45 @@
-# 素材整理助手 v0.3.1
+# 素材整理助手 v0.4.0
 
 在 Windows 或 Mac 上分类电脑文件夹和 Android 手机里的照片与视频。默认使用经典三栏，右侧选素材，中间预览，单击目标图集即可连续分类。**分类会移动原文件**，建议先用备份副本熟悉操作。
 
-[下载 v0.3.1 预览版](https://github.com/JellyDang/materials_organize/releases/tag/v0.3.1) · [历史版本](https://github.com/JellyDang/materials_organize/releases) · [使用授权](#使用授权) · [关于](#关于) · [在线更新](#在线更新) · [工作台布局](#工作台布局) · [本地文件夹](#本地文件夹) · [手机整理与快捷键](#手机整理) · [只读兼容性检测](#只读兼容性检测) · [从源码运行与构建](#从源码运行与构建)
+[下载 v0.4.0 预览版](https://github.com/JellyDang/materials_organize/releases/tag/v0.4.0) · [历史版本](https://github.com/JellyDang/materials_organize/releases) · [重新分类](#重新分类与排序) · [使用授权](#使用授权) · [关于](#关于) · [在线更新](#在线更新) · [工作台布局](#工作台布局) · [本地文件夹](#本地文件夹) · [手机整理与快捷键](#手机整理) · [只读兼容性检测](#只读兼容性检测) · [从源码运行与构建](#从源码运行与构建)
 
 ## 下载与启动
 
-**只需下载对应系统的应用包。** Windows 和 Mac 均内置 Python、ADB 和媒体预览组件。解压后可离线整理，无需另装 Android Studio 或下载第三方依赖。
+**首次使用只需下载一个文件。** 两个平台均内置 Python、ADB 和媒体预览组件，支持离线整理。已有 v0.3.0 或 v0.3.1 的用户也可以直接在应用内检查更新。
 
-| 平台 | 下载 v0.3.1 预览版 | 启动方式 |
+| 平台 | 推荐下载 | 便携版与在线更新包 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [Windows 应用包 · 69.3 MiB](https://github.com/JellyDang/materials_organize/releases/download/v0.3.1/MaterialsOrganize-Windows-x64.zip) | 完整解压到可写目录，双击 `launch_windows.cmd`。 |
-| macOS · Apple 芯片 | [Mac 应用包 · 56.4 MiB](https://github.com/JellyDang/materials_organize/releases/download/v0.3.1/MaterialsOrganize-macOS-arm64.zip) | 解压后将「素材整理助手.app」拖入「应用程序」并打开。 |
+| Windows 10 / 11 x64 | [独立启动器 EXE · 70.4 MiB](https://github.com/JellyDang/materials_organize/releases/download/v0.4.0/MaterialsOrganize-Windows-x64.exe) | [Windows ZIP · 70.4 MiB](https://github.com/JellyDang/materials_organize/releases/download/v0.4.0/MaterialsOrganize-Windows-x64.zip) |
+| macOS · Apple 芯片 | [安装包 DMG · 60.6 MiB](https://github.com/JellyDang/materials_organize/releases/download/v0.4.0/MaterialsOrganize-macOS-arm64.dmg) | [Mac ZIP · 56.5 MiB](https://github.com/JellyDang/materials_organize/releases/download/v0.4.0/MaterialsOrganize-macOS-arm64.zip) |
 
+- **Windows**　双击 EXE。首次运行调用系统 `tar.exe` 解压到当前用户的 `%LOCALAPPDATA%\MaterialsOrganize\apps\0.4.0`，后续直接启动该目录内的程序。系统缺少 `tar.exe` 时，请完整解压 Windows ZIP 到可写目录，双击 `launch_windows.cmd`。
+- **Mac**　打开 DMG，把「素材整理助手」拖入「应用程序」，推出映像后从「应用程序」打开。也可以解压 Mac ZIP 后将应用拖入「应用程序」。
 - **整理电脑素材**　点击「打开本地文件夹」，也可以直接将文件夹拖到首页。想先试用可点击「体验演示」，演示只使用内置样例。
 - **整理 Android 手机**　用 USB 数据线连接并解锁手机，开启「USB 调试」，在手机上允许当前电脑。程序自动检测，必要时点击「检测手机」。部分 Windows 电脑仍需手机厂商的 USB 驱动。
-- **从旧版升级**　v0.3.0 用户可在「检查更新」中开启「接收预览版更新」并安装。更早版本请等移动队列处理完毕，退出旧版，再手动安装。Windows 请完整解压到新目录，Mac 请替换旧应用。
+- **从旧版升级**　从 v0.3.0 起，用户可在「检查更新」中开启「接收预览版更新」并安装。更早版本请等移动队列处理完毕，退出旧版，再手动安装。Windows 请完整解压到新目录，Mac 请替换旧应用。
 
-可下载 [SHA-256 校验清单](https://github.com/JellyDang/materials_organize/releases/download/v0.3.1/SHA256SUMS.txt) 核对文件。Windows PowerShell 使用 `Get-FileHash .\MaterialsOrganize-Windows-x64.zip`，Mac 终端使用 `shasum -a 256 MaterialsOrganize-macOS-arm64.zip`。[第三方依赖源码包](https://github.com/JellyDang/materials_organize/releases/download/v0.3.1/MaterialsOrganize-ThirdParty-Sources.zip) 和 GitHub 自动生成的 Source code 供查阅和开发使用，运行软件无需下载。
+可用 [SHA-256 校验清单](https://github.com/JellyDang/materials_organize/releases/download/v0.4.0/SHA256SUMS.txt) 核对文件。Windows PowerShell 使用 `Get-FileHash .\MaterialsOrganize-Windows-x64.exe`，Mac 终端使用 `shasum -a 256 MaterialsOrganize-macOS-arm64.dmg`。[第三方依赖源码包](https://github.com/JellyDang/materials_organize/releases/download/v0.4.0/MaterialsOrganize-ThirdParty-Sources.zip) 和 GitHub 自动生成的 Source code 供查阅和开发使用，运行软件无需下载。
 
 ![首页可选择 Android 手机或电脑文件夹](docs/sources.png)
 
-## v0.3.1 更新内容
+## 重新分类与排序
 
-- **连接手机**　两端都内置经过校验的 ADB，Windows 首次启动无需联网下载连接组件。
-- **媒体预览**　视频播放和取帧统一使用 Qt Multimedia，缩略图提取支持取消和超时，重复的分段读取合并处理。HEIC 使用只读解码库。
-- **连续整理**　批量记录缩略图缓存访问时间。单次撤销按原顺序插回列表，减少界面重建。
-- **意外中断保护**　移动状态无法确认时，暂停涉及相关路径的操作，其他素材仍可整理。撤销前会核对移动记录。
-- **第三方许可**　「关于 → 使用协议」可离线查阅第三方许可、署名和源码地址。
+例如，要从「旅行」和「周末」里挑出宠物照片放到「毛孩子」里，可以这样做。
 
-> **预览版验证范围**　已通过 115 项自动化测试。5 万张模拟图片测试中，连续分类并撤销 150 项后，所有文件逐字节核对一致。详见[本地验证记录](docs/v0.3.1-validation.md)。Windows 包已核对依赖，尚未在 Windows 上实际运行。Android 真机读写和原生相册刷新待验证。应用未经正式发行签名及 macOS 公证，系统可能提示无法验证开发者。
+1. 点击素材列表上方的 **「待分类 ▾」**，搜索并勾选「旅行」「周末」。需要同时整理普通待分类素材时，再勾选「包含未归入图集的素材」。只选来源不会移动文件。
+2. 按「图片」筛选，点击排序图标选择排序字段和升降序。电脑和手机都支持修改时间、文件名、大小、格式、来源目录。手机还支持拍摄时间和视频时长，取决于媒体库提供的数据。文件名采用自然排序，如「照片2」排在「照片10」前。
+3. **拖动缩略图或当前预览到「毛孩子」**，也可点击图集或按绑定的快捷键。多选时拖动任一已勾选素材，可移动整批。图片放大或使用非适应窗口模式时，拖动预览用于平移，请从缩略图拖动。拖动时按 Esc 可取消。单条预览尚未完成时最多等待 3 秒，可取消，未成功预览不会移动。
+4. 已移动的素材从本轮列表消失，即使目标也在来源内。不能移入自身所在图集，批次包含这类素材时请先取消勾选。误操作可按 Ctrl / ⌘ Z，连续移动同一文件时可逐步撤销仍能核验的记录。
+5. 点击「返回待分类」可恢复普通队列的筛选和位置。重新选择来源会开始新一轮。刷新或重新打开后回到普通队列，图集选择、排序和快捷键按素材库保存。
+
+只整理一个图集时，右键该图集选择「重新分类此图集」。也可先「查看图集内容」只读浏览，再点击素材列表上方的「重分类」开始。
+
+**自定义图集快捷键**　右键图集选择「设置图集快捷键…」。默认按顺序分配 1–9，可固定为 0–9 或 A–Z（F 用于大图，S 用于跳过），也可停用或恢复自动分配。已固定的键跟随图集，重复绑定会被阻止。搜索框输入文字时不会触发分类。
+
+![选择多个图集后，左栏标注来源，中间显示原目录，右栏列出本轮素材](docs/reclassify.png)
+
+> Windows 启动器尚待 Windows 环境实测，Android 真机读写及原生相册刷新待验证。应用未经正式发行签名及 macOS 公证，系统可能提示无法验证开发者。详见 [v0.4.0 本地验证记录](docs/v0.4.0-validation.md)。
 
 ## 使用授权
 
@@ -37,7 +47,7 @@
 
 未经 JellyDang 事先书面授权，禁止二次打包、对外分发软件副本、修改或隐藏作者信息、替换打赏码或转移收款，也禁止销售软件本身、收费提供下载或捆绑销售。需要额外授权时，请通过[项目主页](https://github.com/JellyDang/materials_organize)联系作者。
 
-v0.3.1 可在「关于 → 使用协议」中离线阅读协议，已发布的 v0.3.0 安装包尚无此入口。完整条款见[《素材整理助手免费使用许可协议》](https://github.com/JellyDang/materials_organize/blob/main/LICENSE)。本协议保留法定权利和 GitHub 允许的查看、Fork 等操作。[第三方组件与素材](docs/THIRD_PARTY_NOTICES.md)按各自许可执行。
+从 v0.3.1 起可在「关于 → 使用协议」中离线阅读协议，已发布的 v0.3.0 安装包尚无此入口。完整条款见[《素材整理助手免费使用许可协议》](https://github.com/JellyDang/materials_organize/blob/main/LICENSE)。本协议保留法定权利和 GitHub 允许的查看、Fork 等操作。[第三方组件与素材](docs/THIRD_PARTY_NOTICES.md)按各自许可执行。
 
 ## 关于
 
@@ -56,12 +66,12 @@ v0.3.1 可在「关于 → 使用协议」中离线阅读协议，已发布的 v
 - **检查频率**　正常启动时默认每天最多自动检查一次，可关闭。手动检查没有这个间隔。GitHub 暂时无法访问时仍可整理素材。请求只用于查询版本和下载附件，不上传相册内容、文件路径或设备标识。
 - **版本选择**　默认接收带有三段数字版本号的预览版和正式版，关闭「接收预览版更新」后只查正式版。更新器忽略草稿和低于或等于当前版本的发布。跳过某一版只影响自动提醒，仍可手动检查。
 - **下载和安装**　查看版本说明和大小，点击「下载更新」。可以中途取消。下载完成后核对 SHA-256，点击「安装并重启」并确认后才开始替换。请先完成扫描、移动、撤销和布局编辑，处理结果暂时不明时先刷新核对。自检会短暂显示演示窗口，使用隔离的示例数据。
-- **安装位置**　安装目录必须可写。macOS 请将应用移出临时目录再启动。Windows 请完整解压并保留 `program-files.txt`，不要把个人文件放进程序子目录。源码运行或无法原地安装时，可在「打开下载目录」中找到 ZIP，另行解压安装。
-- **备份**　安装包保存在应用数据目录的 `updates/v版本号` 下。替换前会保留旧版。macOS 备份位于应用旁的隐藏目录 `.materials-update-*/previous.app`，Windows 备份位于便携目录的 `.materials-update-*/previous`。确认新版运行正常后可自行清理备份。切换版本不会主动删除素材库记录和布局偏好。
+- **安装位置**　安装目录必须可写。macOS 请将应用移出临时目录再启动。Windows 使用 EXE 会自动展开程序，使用 ZIP 请完整解压。请保留 `program-files.txt`，不要把个人文件放进程序子目录。源码运行或无法原地安装时，可在「打开下载目录」中找到 ZIP，另行解压安装。
+- **备份**　安装包保存在应用数据目录的 `updates/v版本号` 下。替换前会保留旧版。macOS 备份位于应用旁的隐藏目录 `.materials-update-*/previous.app`，Windows 备份位于程序目录的 `.materials-update-*/previous`。确认新版运行正常后可自行清理备份。切换版本不会主动删除素材库记录和布局偏好。
 
 ### 发布更新包
 
-维护者在 `studio/updates.py` 设置 `VERSION`，按下文构建并检查两个应用包。将 `dist/v0.3.1/` 中的两个应用 ZIP、第三方组件源码包 `MaterialsOrganize-ThirdParty-Sources.zip` 和 `SHA256SUMS.txt` **一起上传至同一个 GitHub Release**。先传齐四个文件再发布，标签使用 `v主版本.次版本.修订号`，预览版勾选 Pre-release。更新器只下载当前平台的应用和校验清单。
+维护者在 `studio/updates.py` 设置 `VERSION`，按下文构建并检查应用包。将 `dist/v0.4.0/` 中的 EXE、DMG、两个应用 ZIP、第三方组件源码包 `MaterialsOrganize-ThirdParty-Sources.zip` 和 `SHA256SUMS.txt` **一起上传至同一个 GitHub Release**。先传齐六个文件再发布，标签使用 `v主版本.次版本.修订号`，预览版勾选 Pre-release。更新器只下载当前平台的应用 ZIP 和校验清单。
 
 第三方源码包与当前版本的依赖对应。更换组件或编译选项时，请核对实际打包的库并同步更新[第三方声明](docs/THIRD_PARTY_NOTICES.md)、许可全文和[源码清单](docs/sources.json)。历史发布包需按其自身依赖单独复核，不能套用新版声明。
 
@@ -100,7 +110,7 @@ v0.3.1 可在「关于 → 使用协议」中离线阅读协议，已发布的 v
 
 1. 点击「打开本地文件夹」，或拖入一个普通文件夹。程序在后台递归扫描子目录，可以取消。无需连接手机或安装 ADB。若已经进入手机整理，先点击「返回首页」。
 2. 在「管理图集」中勾选目标文件夹，可搜索完整相对路径。每层目录单独选择，空目录也可作为图集。根目录和未勾选目录中的素材进入待分类。例如只勾选 `旅行/风景` 后，`旅行` 里直接存放的照片仍可分类。保存选择不会移动素材。
-3. 「我的图集」中的「＋」或 Ctrl / ⌘ N 会在所选根目录创建真实文件夹。点击目标图集或按 1 至 9，原文件进入移动队列，预览立即切换。点击预览上方的文件夹图标可在 Finder 或资源管理器中定位文件。
+3. 「我的图集」中的「＋」或 Ctrl / ⌘ N 会在所选根目录创建真实文件夹。点击目标图集、拖入图集或按图集快捷键，原文件进入移动队列，预览立即切换。点击预览上方的文件夹图标可在 Finder 或资源管理器中定位文件。
 4. 点击「撤销」或按 Ctrl / ⌘ Z 撤销最近的分类或批次。移动完成后再返回首页或退出。重新打开同一个目录会恢复图集、排序、筛选和预览位置，可撤销仍能核对的移动。
 5. 从外部添加、删除或修改文件后，请点击刷新。重新扫描时会复用未变化的素材记录和缩略图。本地默认按文件修改时间排序。首页「最近打开」保留最近 8 个目录，可清除路径列表，原文件、图集配置和撤销记录不受影响。
 
@@ -127,8 +137,8 @@ v0.3.1 可在「关于 → 使用协议」中离线阅读协议，已发布的 v
 
 - **多选与批量移动**　点击待分类区的「多选」逐项勾选，或用 Ctrl（Mac 用 ⌘）+ 单击增减选项。Shift + 单击选取连续范围，Ctrl / ⌘ + Shift 可追加连续范围。Ctrl / ⌘ A 或「全选」选择当前筛选结果。选好后点击目标图集。筛选、反转顺序或退出多选时清除选择。蓝色外框表示当前预览，蓝色对勾才表示批量选中。
 - **安全与撤销**　手机及本地模式批量移动多个原文件前会确认目标和数量，允许包含尚未逐条预览的素材。先检查整批同名冲突，每个文件单独核验和记录。「停止批次」在当前项结束后生效。部分失败会暂停并显示完成数，结果不明时请先刷新。Ctrl / ⌘ Z 按相反顺序撤销上一批可核对的成功项目。撤销中途停止后可再次撤销剩余项目。
-- **图集管理**　右键或悬停点击图集行右侧的「…」可置顶、取消置顶或查看图集。拖动行到目标行的上半或下半，插入其上方或下方。拖入置顶区自动置顶，移出则取消。顺序和置顶只保存在本机，按设备或本地素材库区分。数字快捷键对应完整列表中前九个图集，搜索不会改变编号。
-- **只读浏览**　打开「查看图集内容」后，素材列表只列出该图集的图片和视频，切换图集只改变浏览内容。点击「返回待分类」或 Esc 恢复之前的筛选和位置。
+- **图集管理**　右键或悬停点击图集行右侧的「…」可置顶、取消置顶或查看图集。拖动行到目标行的上半或下半，插入其上方或下方。拖入置顶区自动置顶，移出则取消。顺序和置顶只保存在本机，按设备或本地素材库区分。自动分配会跳过已固定的键，搜索不会改变编号。
+- **只读浏览**　打开「查看图集内容」后，素材列表只列出该图集的图片和视频，切换图集只改变浏览内容。点击「结束浏览」或按 Esc 恢复之前的筛选和位置。
 - **栏宽与播放**　拖动工作台分隔线调整区域尺寸，缩小窗口时优先保留预览空间。播放器右侧有静音、独立音量滑块和倍速按钮。点击右上角齿轮可还原栏宽、开关动画、预加载、自动播放及循环播放，调整音量、倍速与缓存。连接页也可打开设置。
 - **本机缓存**　默认将最多 512 MB 的 JPEG 缩略图保存在应用数据目录的 `thumbnails-v1.sqlite`，图片内容未加密。按设备和素材元数据区分，超限会淘汰较早访问的缩略图。可设置 128 MB 至 2 GB 或关闭。关闭只停止读写，点击「立即清空」才删除已有磁盘缓存，当前窗口已加载的缩略图仍可显示。清空操作立即生效，不影响原文件或移动记录。
 
@@ -144,13 +154,13 @@ v0.3.1 可在「关于 → 使用协议」中离线阅读协议，已发布的 v
 1. 按下方说明开启 USB 调试并授权一台手机。工具自动载入主存储内 Android 媒体库可见的图片和视频。连接后读取媒体信息，也会读取当前、后续最多两条预加载素材和可见缩略图对应的媒体内容。
 2. 首次连接在「管理图集」里只勾选自己创建的目标图集，其他目录作为待分类来源。手机媒体库没有通用的自建标记，所以这个选择由用户确认，按设备保存。可随时在左下角修改，修改勾选本身不会移动内容。手机新建或移除目录后请刷新并检查勾选。
 3. 顶部按全部、图片、视频筛选，单击素材进行预览。「我的图集」中的加号会在手机 `Pictures` 下创建新文件夹。空目录可能要放入第一条素材后才在原生相册中出现。
-4. **真机待分类列表中，单条模式单击目标图集或按对应数字键，会将手机原文件加入移动队列。** 工具先检查文件和目标目录，写入本机操作记录，再按媒体 ID 更新 MediaStore 相对路径。界面先切换，后台核验媒体库、新位置、文件大小和旧位置。重名时停止，绝不主动删除或覆盖文件。特别注意，手机端的云同步服务可能另行同步这些变更。
+4. **真机待分类列表中，单条模式单击目标图集、拖入图集或按对应快捷键，会将手机原文件加入移动队列。** 工具先检查文件和目标目录，写入本机操作记录，再按媒体 ID 更新 MediaStore 相对路径。界面先切换，后台核验媒体库、新位置、文件大小和旧位置。重名时停止，绝不主动删除或覆盖文件。特别注意，手机端的云同步服务可能另行同步这些变更。
 5. 用撤销按钮或 Ctrl / ⌘ Z 取消排队或撤销移动。中途断线请重连并刷新。程序只核对中断记录，不会自动重复写入。遇到移动结果不明确或系统拒绝时，先在手机核对原文件和目标目录，再刷新。
 6. 请等底部「同步中」消失后再拔线。真机验证尚待进行。第一次请使用已备份的普通测试照片和视频，检查「新建 → 分类 → 原生相册可见 → 撤销」全过程。不要用未备份的唯一原件进行兼容性测试。
 
 | 操作 | 鼠标或键盘 |
 |---|---|
-| 移动当前素材 | 单击目标图集，或按 1 至 9 |
+| 移动当前素材 | 单击目标图集、拖动素材或按图集快捷键 |
 | 新建图集 | 图集区加号，或 Ctrl / ⌘ N |
 | 上一条、下一条、跳过 | ←、→、S |
 | 打开布局菜单 | Ctrl / ⌘ + Shift + L |
@@ -185,13 +195,16 @@ uv pip install --python .venv/bin/python -r requirements.txt
 在 Apple 芯片 Mac 上构建 macOS arm64 包和 Windows x64 便携包。Windows 脚本通过 uv 安装对应平台的轮子，按 requirements.txt 的摘要隔离缓存，并校验嵌入版 Python。构建脚本按需获取指定版本的 Google 工具包，核对 SHA-256 后仅打包 ADB、必要 DLL 和原始声明。可将 `platform-tools_r35.0.2-darwin.zip` 与 `platform-tools_r35.0.2-win.zip` 放到 `.tools/adb/` 离线复用。Mac 脚本会运行应用自检。应用未做正式发行签名或公证。
 
 ```sh
-uv pip install --python .venv/bin/python PyInstaller==6.22.3
+uv pip install --python .venv/bin/python PyInstaller==6.22.3 pefile==2024.8.26 ds-store==1.3.2 mac-alias==2.2.2
+uv pip install --target .tools/compiler ziglang==0.14.1
 sh scripts/build_mac.sh
+.venv/bin/python -m scripts.build_dmg
 .venv/bin/python scripts/build_desktop_windows.py
+ZIG="$PWD/.tools/compiler/ziglang/zig" .venv/bin/python -m scripts.build_launcher
 .venv/bin/python -m scripts.release --fetch
 ```
 
-最后一步会检查压缩包、许可文件、版本、FFmpeg 配置及 Windows 更新清单，下载并核验组件源码，再生成版本目录与校验值。已有全部源码时可改用 `--cache 目录` 离线打包。此命令不会上传文件。
+构建 EXE 需要 Apple 芯片 Mac 和 Xcode 命令行工具。最后一步会检查 EXE 内嵌 ZIP、只读挂载 DMG 并核对其内容和运行自检，再检查压缩包、许可文件、版本、FFmpeg 配置及 Windows 更新清单，下载并核验组件源码，再生成版本目录与校验值。已有全部源码时可改用 `--cache 目录` 离线打包。此命令不会上传文件。
 
 可运行 `QT_QPA_PLATFORM=offscreen .venv/bin/python -m scripts.benchmark --count 10000 --moves 100` 复测本地首屏、连续分类、布局切换和撤销。样本在临时目录中生成，结束时逐字节核对所有图片。耗时仅反映本地模拟工作负载，不代表手机或高分辨率视频的速度。
 

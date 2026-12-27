@@ -224,8 +224,8 @@ class Workspace:
             self.left.layout().addWidget(self.back_btn)
         normal = not self.editing and not self.full_active
         self.album_line.setVisible(normal and not horizontal)
-        self.manage_btn.setVisible(normal and not self.browsing)
-        self.back_btn.setVisible(normal and bool(self.browsing))
+        self.manage_btn.setVisible(normal and not self.browsing and not self.source_albums)
+        self.back_btn.setVisible(normal and bool(self.browsing or self.source_albums))
         if axis(self.spec.media) == V:
             self.rail_head.layout().insertWidget(1, self.batch_bar, 1)
         else:
@@ -285,7 +285,10 @@ class Workspace:
                     ):
                         ideal = min(
                             int(total * 0.35),
-                            max(255, (spec.columns or 3) * (spec.thumb + 2 * spec.gap) + 10),
+                            max(
+                                255,
+                                (spec.columns or 3) * (spec.thumb + 2 * spec.gap) + 10,
+                            ),
                         )
                     if not spec.adaptive:
                         ideal = 240 if album else (380 if spec.columns != 1 else 220)
@@ -379,11 +382,15 @@ class Workspace:
             action.setChecked(self.spec.outer == key)
             action.triggered.connect(
                 lambda checked: self.apply_layout(
-                    replace(self.spec, outer=key if checked else ("albums" if key == "media" else "media"))
+                    replace(
+                        self.spec,
+                        outer=key if checked else ("albums" if key == "media" else "media"),
+                    )
                 )
             )
         menu.addAction(
-            "隐藏" if getattr(self.spec, "show_" + key) else "显示", lambda: self.toggle_panel(key)
+            "隐藏" if getattr(self.spec, "show_" + key) else "显示",
+            lambda: self.toggle_panel(key),
         )
         menu.exec(QCursor.pos())
         menu.deleteLater()

@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from scripts import bridge, bundle_adb
+from scripts import bridge, build_dmg, build_launcher, bundle_adb
 from studio.installer import inspect_zip
 from studio.updates import MAC, VERSION, WIN
 from studio.win_update import check_install
@@ -170,6 +170,11 @@ def main():
         for name in (WIN, MAC):
             shutil.copy2(dist / name, folder / name)
             audit(folder / name, name == MAC)
+        extras = (build_launcher.EXE, build_dmg.DMG)
+        for name in extras:
+            shutil.copy2(dist / name, folder / name)
+        build_launcher.verify(folder)
+        build_dmg.verify(folder)
         source_archive(args.cache, folder / SOURCES, args.fetch)
         with ZipFile(folder / SOURCES, "a", ZIP_DEFLATED) as sources:
             for name, platform in ((MAC, "macOS"), (WIN, "Windows")):
@@ -180,10 +185,10 @@ def main():
                         package.read(prefix + bundle_adb.NOTICE),
                     )
         sums = "".join(
-            f"{digest(folder / name)}  {name}\n" for name in (WIN, MAC, SOURCES)
+            f"{digest(folder / name)}  {name}\n" for name in (WIN, MAC, *extras, SOURCES)
         )
         (folder / "SHA256SUMS.txt").write_text(sums, encoding="ascii")
-        for name in (WIN, MAC, SOURCES, "SHA256SUMS.txt"):
+        for name in (WIN, MAC, *extras, SOURCES, "SHA256SUMS.txt"):
             (folder / name).replace(target / name)
     print(target, sums, sep="\n")
 

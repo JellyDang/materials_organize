@@ -90,7 +90,7 @@ class Appearance(QDialog):
                     ("font", "名称字号", (11, 20)),
                     ("covers", "显示封面", None),
                     ("counts", "显示素材数量", None),
-                    ("numbers", "显示数字快捷键", None),
+                    ("numbers", "显示图集快捷键", None),
                 ],
             ),
             (

@@ -91,12 +91,19 @@ class DesktopActions:
         cover.setEnabled(self.browsing == path and bool(self.key))
         auto = menu.addAction("恢复自动封面")
         auto.setEnabled(path in lib.covers)
+        menu.addSeparator()
+        reclassify = menu.addAction(icon("reload"), "重新分类此图集")
+        bind = menu.addAction("设置图集快捷键…")
         choice = menu.exec(pos)
         menu.deleteLater()
         if self.lib is not lib or path not in lib.albums or self.busy:
             return
         if choice == see:
             self.browse(path)
+        elif choice == reclassify:
+            self.set_sources([path])
+        elif choice == bind:
+            self.bind_key(path)
         elif choice in (cover, auto):
             if choice == cover:
                 lib.covers[path] = self.key
@@ -122,10 +129,12 @@ class DesktopActions:
             if row[0] == path:
                 self.alist.scrollTo(self.alist.rows.index(i))
                 break
-        self.note("图集顺序已调整，数字快捷键按当前顺序分配")
+        self.note("图集顺序已调整，已固定的快捷键保持不变")
 
     def browse(self, path=None):
         if self.busy or self.moves or not self.lib:
+            return
+        if not path and not self.browsing:
             return
         if path and not self.browsing:
             self.resume = self.key, self.mode, self.desc
@@ -137,7 +146,7 @@ class DesktopActions:
         else:
             key, self.mode, self.desc = self.resume
             self.rebuild(key)
-            self.note("已返回待分类列表")
+            self.note("已返回重新分类列表" if self.source_albums else "已返回待分类列表")
 
     def selection_ui(self):
         on = self.rail.multi
@@ -154,7 +163,11 @@ class DesktopActions:
         elif on:
             self.note("勾选待分类素材，再点击图集批量移动。按 Esc 取消多选。")
         elif not self.browsing and not self.blocked:
-            self.note("右键查看图集，拖动调整顺序，单击图集移动当前素材")
+            self.note(
+                "重新分类中 · 按 Esc 返回待分类"
+                if self.source_albums
+                else "将素材拖到图集，或单击图集移动当前素材"
+            )
 
     def multi(self, enabled):
         self.rail.multi = bool(enabled and not self.browsing and not self.moves)
@@ -194,7 +207,10 @@ class DesktopActions:
         self.select(key)
 
     def escape(self):
-        if self.editing:
+        if self.drag_origin is not None:
+            self.rail.pressed_at = None
+            self.cancel_drag()
+        elif self.editing:
             self.finish_edit(False)
         elif self.full_active:
             self.immersive()
@@ -204,6 +220,8 @@ class DesktopActions:
             self.multi(False)
         elif self.browsing:
             self.browse()
+        elif self.source_albums:
+            self.set_sources()
 
     def animate_move(self, path, moved):
         if not self.opts.animation or self.focused or not self.alist.isVisible():
@@ -257,7 +275,7 @@ class DesktopActions:
         if self.blocked:
             self.note("上次操作结果待核对，请先刷新素材库")
             return
-        if not self.key:
+        if not self.key or path not in self.lib.albums:
             return
         if self.rail.multi:
             if self.moves:
@@ -265,6 +283,9 @@ class DesktopActions:
             items = [m for m in self.queue if m.key in self.rail.marked]
             if not items:
                 self.note("先在待分类区勾选待移动的素材")
+                return
+            if any(m.folder == path for m in items):
+                self.note("所选素材包含目标图集里的文件，请取消勾选这些文件")
                 return
             if self.lib.source and (len(items) > 1 or items[0].key != self.key or not self.ready):
                 reply = QMessageBox.question(
@@ -281,6 +302,9 @@ class DesktopActions:
                 self.note("当前素材尚未成功预览，请稍候或跳过")
                 return
             items = [self.lib.items[self.key]]
+            if items[0].folder == path:
+                self.note("素材已在这个图集中，请选择其他图集")
+                return
             if self.lib.source:
                 self.enqueue_move(items[0], path)
                 return
@@ -296,7 +320,14 @@ class DesktopActions:
     def update_progress(self):
         self.update_footer()
         syncing = bool(self.moves)
-        for button in (self.manage_btn, self.refresh_btn, self.multi_btn, self.home_btn):
+        for button in (
+            self.rail_title,
+            self.back_btn,
+            self.manage_btn,
+            self.refresh_btn,
+            self.multi_btn,
+            self.home_btn,
+        ):
             button.setEnabled(not syncing)
         self.add_album.setEnabled(not self.browsing and not syncing)
         self.undo.setEnabled(
@@ -306,6 +337,8 @@ class DesktopActions:
             self.progress.setText(f"图集共 {self.totals[0]:,} 项")
             return
         text = f"已整理 {self.count:,} 项    剩余 {self.totals[0]:,} 项"
+        if self.source_albums:
+            text = f"重新分类 · {len(self.source_albums)} 个图集    剩余 {self.totals[0]:,} 项"
         if syncing:
             text = f"同步中 {len(self.moves)} 项    " + text
             msg = "取消排队 " if len(self.moves) > 1 else "同步完成后撤销 "
@@ -329,7 +362,9 @@ class DesktopActions:
         if not self.lib.local and self.lib.source.sdk < 29:
             self.note("旧版系统仅支持浏览")
             return
-        if path not in self.lib.albums or item.folder in self.lib.albums:
+        if path not in self.lib.albums or (
+            item.folder in self.lib.albums and self.origins.get(item.key) != item.folder
+        ):
             return
         self.moves.append((item, path))
         self.animate_move(path, item)
@@ -354,7 +389,7 @@ class DesktopActions:
                 lib.preflight([(item, folder)])
             except ValueError as exc:
                 return None, str(exc)
-            return lib.perform(item, folder, checked=True), None
+            return lib.perform(item, folder, checked=True, sources=self.source_albums), None
 
         def done(outcome, error):
             # Until both phone and journal confirm success, lib.items stays unchanged.
@@ -377,6 +412,8 @@ class DesktopActions:
             lib.commit(item, result)
             self.moves.popleft()
             self.count += 1
+            if item.folder in self.groups:
+                self.groups[item.folder].remove(item)
             insort_right(self.groups[folder], result[1], key=lambda m: lib.rank[m.key])
             self.alist.viewport().update()
             if self.undo_requested:
@@ -418,7 +455,13 @@ class DesktopActions:
 
     def restore_single(self, previous, item):
         # Undo one move without resetting the whole model. Stable rank also breaks timestamp ties.
-        if item.folder in self.groups or previous.folder not in self.groups or self.browsing:
+        if (
+            self.source_albums
+            or self.lib.order_dirty
+            or item.folder in self.groups
+            or previous.folder not in self.groups
+            or self.browsing
+        ):
             return False
         if self.mode and item.video != (self.mode == 2):
             return False
@@ -494,7 +537,11 @@ class DesktopActions:
                 return
             self.note(f"正在{verb} {len(moved)} / {total}")
             item, folder = plans[len(moved)]
-            self.jobs.submit("device", lambda: lib.perform(item, folder, undo, batch, checked=True), advance)
+            self.jobs.submit(
+                "device",
+                lambda: lib.perform(item, folder, undo, batch, checked=True, sources=self.source_albums),
+                advance,
+            )
 
         def prepared(_, error):
             if error:
