@@ -6,18 +6,28 @@ import re
 import secrets
 import threading
 from collections import OrderedDict
+from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import av
-import pillow_heif
+import pi_heif
 from PIL import Image, ImageOps
-from PySide6.QtGui import QImage
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEventLoop,
+    QObject,
+    Qt,
+    QThread,
+    QTimer,
+    QUrl,
+)
+from PySide6.QtGui import QImage, QTransform
+from PySide6.QtMultimedia import QMediaPlayer, QVideoSink
 
 from scripts.device_probe import ProbeError
 
 from .library import DEMO
 
-pillow_heif.register_heif_opener()
+pi_heif.register_heif_opener()
 
 
 class Reader(io.RawIOBase):
@@ -56,26 +66,122 @@ class Reader(io.RawIOBase):
 
 
 def decode(phone, item, thumb):
+    if item.video:
+        return video_frame(phone, item)
     limit = (480, 360) if thumb else (4096, 4096)
-    if phone and not item.video and item.size > 128 * 1024**2:
+    if phone and item.size > 128 * 1024**2:
         raise ValueError("图片超过 128 MB，已跳过预览。")
     source = Reader(phone, item) if phone else (DEMO / item.name).open("rb")
     with source:
-        if item.video:
-            with av.open(source, options={"protocol_whitelist": "file,pipe"}) as movie:
-                frame = next(movie.decode(video=0))
-                image = frame.to_image()
-                if frame.rotation:
-                    image = image.rotate(frame.rotation, expand=True)
-        else:
-            image = Image.open(source)
-            image.draft("RGB", limit)
-            image = ImageOps.exif_transpose(image)
+        image = Image.open(source)
+        image.draft("RGB", limit)
+        image = ImageOps.exif_transpose(image)
         image.thumbnail(limit, Image.Resampling.LANCZOS)
         image = image.convert("RGB")
         return QImage(
             image.tobytes(), image.width, image.height, image.width * 3, QImage.Format.Format_RGB888
         ).copy()
+
+
+class FrameGrabber(QObject):
+    """Qt owns the decoder threads. Keep all QObject lifetimes on the GUI thread."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.stream = None
+        self.player = QMediaPlayer(self)
+        self.sink = QVideoSink(self)
+        self.player.setVideoSink(self.sink)
+        self.deadline = QTimer(self)
+        self.deadline.setSingleShot(True)
+        self.deadline.timeout.connect(self.finish)
+        self.player.errorOccurred.connect(self.failed)
+        self.sink.videoFrameChanged.connect(self.capture)
+        self.callback = None
+        self.generation = 0
+
+    def start(self, source, item, callback):
+        if self.callback:
+            raise RuntimeError("已有视频正在提取首帧。")
+        if source:
+            if not self.stream:
+                self.stream = Stream(0.02)
+            url = QUrl(self.stream.play(source, item))
+        else:
+            url = QUrl.fromLocalFile(str(DEMO / item.name))
+        self.callback = callback
+        self.deadline.start(8000)
+        self.player.setSource(url)
+        self.player.pause()
+
+    def failed(self, *_):
+        if self.callback:
+            self.finish()
+
+    def capture(self, frame):
+        if not self.callback or not frame.isValid():
+            return
+        image = frame.toImage()
+        if image.isNull():
+            return
+        angle = frame.rotation().value
+        if angle:
+            image = image.transformed(QTransform().rotate(angle))
+        image = image.scaled(
+            480, 360, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+        )
+        self.finish(image)
+
+    def finish(self, image=None):
+        callback, self.callback = self.callback, None
+        self.deadline.stop()
+        if callback:
+            # Do not tear down a decoder inside its own videoFrameChanged signal.
+            generation = self.generation
+            QTimer.singleShot(0, self, lambda: self.deliver(generation, callback, image))
+
+    def deliver(self, generation, callback, image):
+        if generation != self.generation:
+            return
+        self.stop()
+        callback(image)
+
+    def stop(self):
+        self.generation += 1
+        self.callback = None
+        self.deadline.stop()
+        if self.stream:
+            self.stream.stop()
+        self.player.stop()
+        self.player.setSource(QUrl())
+
+    def close(self):
+        self.stop()
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+
+
+def video_frame(source, item):
+    """Synchronous single-frame probe. The workbench uses FrameGrabber asynchronously."""
+    if QCoreApplication.instance() is None or not QThread.isMainThread():
+        raise RuntimeError("视频预览需要 Qt 主线程。")
+    loop = QEventLoop()
+    result = []
+    grabber = FrameGrabber()
+
+    def ready(image):
+        result.append(image)
+        loop.quit()
+
+    try:
+        grabber.start(source, item, ready)
+        loop.exec()
+        if not result or not result[0]:
+            raise ValueError("无法读取视频首帧。")
+        return result[0]
+    finally:
+        grabber.close()
 
 
 def byte_range(value, size):
@@ -132,10 +238,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Stream:
-    def __init__(self):
+    def __init__(self, poll_interval=0.1):
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.http.active = None
-        threading.Thread(target=self.http.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
+        threading.Thread(
+            target=self.http.serve_forever, kwargs={"poll_interval": poll_interval}, daemon=True
+        ).start()
 
     def play(self, source, media):
         token = "/" + secrets.token_urlsafe(24)
@@ -169,28 +277,34 @@ class _ReadCache:
                 self.blocks.move_to_end(key)
                 return self.blocks[key]
             pending = self.pending.get(key)
-            if not pending:
-                self.pending[key] = threading.Event()
-        if pending:
-            pending.wait()
-            with self.lock:
-                if key in self.blocks:
-                    return self.blocks[key]
-            raise OSError("素材片段读取中断")
+            if pending is None:
+                self.pending[key] = owner = Future()
+        if pending is not None:
+            # Keep the result for current waiters even if the LRU evicts the block immediately.
+            return pending.result()
         try:
-            data = self.source.read(item, offset, min(self.block, item.size - offset))
+            length = min(self.block, item.size - offset)
+            data = self.source.read(item, offset, length)
+            if len(data) != length:
+                raise OSError("素材片段读取不完整，请刷新后重试。")
             with self.lock:
                 self.blocks[key] = data
                 if len(self.blocks) > self.capacity:
                     self.blocks.popitem(last=False)
+            owner.set_result(data)
             return data
+        except Exception as exc:
+            owner.set_exception(exc)
+            raise
         finally:
             with self.lock:
-                self.pending.pop(key).set()
+                self.pending.pop(key)
 
     def read(self, item, offset, length):
         if offset < 0 or length < 0 or offset + length > item.size:
             raise ValueError("素材读取范围无效")
+        if not length:
+            return b""
         first = offset // self.block * self.block
         data = b"".join(self._read_block(item, pos) for pos in range(first, offset + length, self.block))
         return data[offset - first : offset - first + length]

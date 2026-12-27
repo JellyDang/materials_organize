@@ -1,28 +1,35 @@
-# 素材整理助手 v0.3.0
+# 素材整理助手 v0.3.1
 
 在 Windows 或 Mac 上分类电脑文件夹和 Android 手机里的照片与视频。默认使用经典三栏，右侧选素材，中间预览，单击目标图集即可连续分类。**分类会移动原文件**，建议先用备份副本熟悉操作。
 
-[下载 v0.3.0 预览版](https://github.com/JellyDang/materials_organize/releases/tag/v0.3.0) · [历史版本](https://github.com/JellyDang/materials_organize/releases) · [使用授权](#使用授权) · [关于](#关于) · [在线更新](#在线更新) · [工作台布局](#工作台布局) · [本地文件夹](#本地文件夹) · [手机整理与快捷键](#手机整理) · [只读兼容性检测](#只读兼容性检测) · [从源码运行与构建](#从源码运行与构建)
-
-![首页可选择 Android 手机或电脑文件夹](docs/sources.png)
+[下载 v0.3.1 预览版](https://github.com/JellyDang/materials_organize/releases/tag/v0.3.1) · [历史版本](https://github.com/JellyDang/materials_organize/releases) · [使用授权](#使用授权) · [关于](#关于) · [在线更新](#在线更新) · [工作台布局](#工作台布局) · [本地文件夹](#本地文件夹) · [手机整理与快捷键](#手机整理) · [只读兼容性检测](#只读兼容性检测) · [从源码运行与构建](#从源码运行与构建)
 
 ## 下载与启动
 
-**v0.3.0 保留经典三栏作为默认布局。** 点击工作台右上角「布局」即可切换七种内置布局，也可以拖动区域、调整缩略图大小并保存自己的方案。首页新增「检查更新」和「关于」。想先试用，可以从首页进入演示，演示中的分类不会移动真实文件。
+**只需下载对应系统的应用包。** Windows 和 Mac 均内置 Python、ADB 和媒体预览组件。解压后可离线整理，无需另装 Android Studio 或下载第三方依赖。
 
-| 平台 | 应用包 | 启动方式 |
+| 平台 | 下载 v0.3.1 预览版 | 启动方式 |
 | --- | --- | --- |
-| Windows 10 / 11 x64 | [MaterialsOrganize-Windows-x64.zip](https://github.com/JellyDang/materials_organize/releases/download/v0.3.0/MaterialsOrganize-Windows-x64.zip) | 完整解压到可写目录，双击 `launch_windows.cmd`。仅连接手机时需要 ADB，缺少时运行 `check_windows.cmd`。 |
-| macOS · Apple 芯片 | [MaterialsOrganize-macOS-arm64.zip](https://github.com/JellyDang/materials_organize/releases/download/v0.3.0/MaterialsOrganize-macOS-arm64.zip) | 解压后将「素材整理助手.app」拖入「应用程序」。已包含 ADB。首次打开素材库时，请允许访问所选目录。 |
+| Windows 10 / 11 x64 | [Windows 应用包 · 69.3 MiB](https://github.com/JellyDang/materials_organize/releases/download/v0.3.1/MaterialsOrganize-Windows-x64.zip) | 完整解压到可写目录，双击 `launch_windows.cmd`。 |
+| macOS · Apple 芯片 | [Mac 应用包 · 56.4 MiB](https://github.com/JellyDang/materials_organize/releases/download/v0.3.1/MaterialsOrganize-macOS-arm64.zip) | 解压后将「素材整理助手.app」拖入「应用程序」并打开。 |
 
-两个应用包都无需另装 Python。请下载对应平台的 ZIP，GitHub 自动生成的 Source code 压缩包仅供源码开发使用。
+- **整理电脑素材**　点击「打开本地文件夹」，也可以直接将文件夹拖到首页。想先试用可点击「体验演示」，演示只使用内置样例。
+- **整理 Android 手机**　用 USB 数据线连接并解锁手机，开启「USB 调试」，在手机上允许当前电脑。程序自动检测，必要时点击「检测手机」。部分 Windows 电脑仍需手机厂商的 USB 驱动。
+- **从旧版升级**　v0.3.0 用户可在「检查更新」中开启「接收预览版更新」并安装。更早版本请等移动队列处理完毕，退出旧版，再手动安装。Windows 请完整解压到新目录，Mac 请替换旧应用。
 
-**从 v0.2.0 或更早版本升级**　等移动队列处理完毕并退出旧版，手动下载上方应用包。Windows 请完整解压到新目录，Mac 请替换「应用程序」中的旧版。桌面设置和操作记录保存在应用数据目录。安装 v0.3.0 后即可在应用内检查后续更新。
+可下载 [SHA-256 校验清单](https://github.com/JellyDang/materials_organize/releases/download/v0.3.1/SHA256SUMS.txt) 核对文件。Windows PowerShell 使用 `Get-FileHash .\MaterialsOrganize-Windows-x64.zip`，Mac 终端使用 `shasum -a 256 MaterialsOrganize-macOS-arm64.zip`。[第三方依赖源码包](https://github.com/JellyDang/materials_organize/releases/download/v0.3.1/MaterialsOrganize-ThirdParty-Sources.zip) 和 GitHub 自动生成的 Source code 供查阅和开发使用，运行软件无需下载。
 
-可用同版本的 [SHA256SUMS.txt](https://github.com/JellyDang/materials_organize/releases/download/v0.3.0/SHA256SUMS.txt) 核对下载文件。Windows PowerShell 使用 `Get-FileHash .\MaterialsOrganize-Windows-x64.zip`，macOS 终端使用 `shasum -a 256 MaterialsOrganize-macOS-arm64.zip`。
+![首页可选择 Android 手机或电脑文件夹](docs/sources.png)
 
-> **预览版验证范围**
-> v0.3.0 发布前通过了 100 项自动化测试。macOS 应用自检覆盖启动、布局切换、视频播放、本地移动和撤销。Windows 包已检查文件与依赖，尚未在 Windows 上实际运行。Android 手机读写及原生相册刷新仍待真机验证。应用未经正式发行签名及 macOS 公证，系统可能提示无法验证开发者。
+## v0.3.1 更新内容
+
+- **连接手机**　两端都内置经过校验的 ADB，Windows 首次启动无需联网下载连接组件。
+- **媒体预览**　视频播放和取帧统一使用 Qt Multimedia，缩略图提取支持取消和超时，重复的分段读取合并处理。HEIC 使用只读解码库。
+- **连续整理**　批量记录缩略图缓存访问时间。单次撤销按原顺序插回列表，减少界面重建。
+- **意外中断保护**　移动状态无法确认时，暂停涉及相关路径的操作，其他素材仍可整理。撤销前会核对移动记录。
+- **第三方许可**　「关于 → 使用协议」可离线查阅第三方许可、署名和源码地址。
+
+> **预览版验证范围**　已通过 115 项自动化测试。5 万张模拟图片测试中，连续分类并撤销 150 项后，所有文件逐字节核对一致。详见[本地验证记录](docs/v0.3.1-validation.md)。Windows 包已核对依赖，尚未在 Windows 上实际运行。Android 真机读写和原生相册刷新待验证。应用未经正式发行签名及 macOS 公证，系统可能提示无法验证开发者。
 
 ## 使用授权
 
@@ -30,7 +37,7 @@
 
 未经 JellyDang 事先书面授权，禁止二次打包、对外分发软件副本、修改或隐藏作者信息、替换打赏码或转移收款，也禁止销售软件本身、收费提供下载或捆绑销售。需要额外授权时，请通过[项目主页](https://github.com/JellyDang/materials_organize)联系作者。
 
-当前源码版可在「关于 → 使用协议」中离线阅读协议，已发布的 v0.3.0 安装包尚无此入口。完整条款见[《素材整理助手免费使用许可协议》](https://github.com/JellyDang/materials_organize/blob/main/LICENSE)。本协议保留法定权利和 GitHub 允许的查看、Fork 等操作。[第三方组件与素材](docs/THIRD_PARTY_NOTICES.md)按各自许可执行。
+v0.3.1 可在「关于 → 使用协议」中离线阅读协议，已发布的 v0.3.0 安装包尚无此入口。完整条款见[《素材整理助手免费使用许可协议》](https://github.com/JellyDang/materials_organize/blob/main/LICENSE)。本协议保留法定权利和 GitHub 允许的查看、Fork 等操作。[第三方组件与素材](docs/THIRD_PARTY_NOTICES.md)按各自许可执行。
 
 ## 关于
 
@@ -54,11 +61,9 @@
 
 ### 发布更新包
 
-维护者在 `studio/updates.py` 设置 `VERSION`，完成两端打包后，在同一个 GitHub Release 中上传上表中的两个 ZIP 和 `SHA256SUMS.txt`。先传齐文件再发布，以 `v主版本.次版本.修订号` 命名标签，预览版使用 GitHub 的 Pre-release 标记。建议在 `dist` 目录运行以下命令生成清单。
+维护者在 `studio/updates.py` 设置 `VERSION`，按下文构建并检查两个应用包。将 `dist/v0.3.1/` 中的两个应用 ZIP、第三方组件源码包 `MaterialsOrganize-ThirdParty-Sources.zip` 和 `SHA256SUMS.txt` **一起上传至同一个 GitHub Release**。先传齐四个文件再发布，标签使用 `v主版本.次版本.修订号`，预览版勾选 Pre-release。更新器只下载当前平台的应用和校验清单。
 
-```sh
-shasum -a 256 MaterialsOrganize-Windows-x64.zip MaterialsOrganize-macOS-arm64.zip > SHA256SUMS.txt
-```
+第三方源码包与当前版本的依赖对应。更换组件或编译选项时，请核对实际打包的库并同步更新[第三方声明](docs/THIRD_PARTY_NOTICES.md)、许可全文和[源码清单](docs/sources.json)。历史发布包需按其自身依赖单独复核，不能套用新版声明。
 
 ## 工作台布局
 
@@ -164,7 +169,7 @@ shasum -a 256 MaterialsOrganize-Windows-x64.zip MaterialsOrganize-macOS-arm64.zi
 
 ## 从源码运行与构建
 
-使用 Python 3.12 创建虚拟环境并安装 `requirements.txt`。桌面端使用 PySide6 Widgets、Qt Multimedia、PyAV 和 Pillow。演示图片来源见 `assets/README.md`。
+使用 Python 3.12 创建虚拟环境并安装 `requirements.txt`。桌面端使用 PySide6 Widgets、Qt Multimedia、Pillow 和 pi-heif。演示图片来源见 `assets/README.md`。
 
 ```sh
 uv venv --python 3.12 .venv
@@ -175,9 +180,20 @@ uv pip install --python .venv/bin/python -r requirements.txt
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-以上命令在 macOS 运行。Windows 使用 `.venv\Scripts\python.exe` 替换 `.venv/bin/python`。去掉 `--demo` 即可进入正常连接页。`--check-updates` 只查询公开发布列表，不下载或安装。`--self-test` 使用隔离的演示环境，自动测试运行锁、布局切换、预览、视频播放、临时目录中新建图集、移动原图副本和撤销后退出。
+以上命令在 macOS 运行。Windows 使用 `.venv\Scripts\python.exe` 替换 `.venv/bin/python`。去掉 `--demo` 即可进入正常连接页。`--check-updates` 只查询公开发布列表，不下载或安装。`--self-test` 使用隔离的演示环境，打包版会先检查内置 ADB 文件并执行 `adb version`，不连接手机。随后自动测试运行锁、布局切换、预览、视频播放、临时目录中新建图集、移动原图副本和撤销后退出。
 
-macOS 构建使用本机 CPU 架构，需在虚拟环境安装 PyInstaller，将官方 Platform-Tools 解压在 `.tools/` 后执行 `sh scripts/build_mac.sh`。Windows x64 便携包可在本机用 `python3 scripts/build_desktop_windows.py` 交叉组装，依赖 uv 下载 Windows 轮子和官方嵌入版 Python。更改依赖版本后使用空的 `.tools/winpkgs` 目录重建。应用未做发行签名或公证。Windows 便携包需在 Windows 上进一步验证启动和实际文件管理操作。
+在 Apple 芯片 Mac 上构建 macOS arm64 包和 Windows x64 便携包。Windows 脚本通过 uv 安装对应平台的轮子，按 requirements.txt 的摘要隔离缓存，并校验嵌入版 Python。构建脚本按需获取指定版本的 Google 工具包，核对 SHA-256 后仅打包 ADB、必要 DLL 和原始声明。可将 `platform-tools_r35.0.2-darwin.zip` 与 `platform-tools_r35.0.2-win.zip` 放到 `.tools/adb/` 离线复用。Mac 脚本会运行应用自检。应用未做正式发行签名或公证。
+
+```sh
+uv pip install --python .venv/bin/python PyInstaller==6.22.3
+sh scripts/build_mac.sh
+.venv/bin/python scripts/build_desktop_windows.py
+.venv/bin/python -m scripts.release --fetch
+```
+
+最后一步会检查压缩包、许可文件、版本、FFmpeg 配置及 Windows 更新清单，下载并核验组件源码，再生成版本目录与校验值。已有全部源码时可改用 `--cache 目录` 离线打包。此命令不会上传文件。
+
+可运行 `QT_QPA_PLATFORM=offscreen .venv/bin/python -m scripts.benchmark --count 10000 --moves 100` 复测本地首屏、连续分类、布局切换和撤销。样本在临时目录中生成，结束时逐字节核对所有图片。耗时仅反映本地模拟工作负载，不代表手机或高分辨率视频的速度。
 
 ---
 
@@ -192,9 +208,9 @@ macOS 构建使用本机 CPU 架构，需在虚拟环境安装 PyInstaller，将
 3. 手机询问是否允许 USB 调试时，核对电脑并允许本次连接。只授权自己的可信电脑。用完可在开发者选项中关闭调试或撤销授权。
 4. 终端显示设备信息和每个目录的图片、视频数量。检测结束后按回车退出。查看本目录下 `reports/device_*.json`。无连接或未授权时不会生成空报告。
 
-macOS 独立检测脚本需要单独准备 ADB，可放在项目的 `.tools/platform-tools/` 下。Windows 便携包包含 Python x64，首次找不到 ADB 时会提示是否下载 Google Platform-Tools，只有输入 Y 才会下载并校验。下载后在当前目录解压，不修改系统 PATH。已安装 ADB 或手动放置后可离线检测。
+两个桌面应用均内置 ADB。Windows 的 `check_windows.cmd` 也使用随包组件，全程不下载工具。为避免后台 ADB 进程阻止应用更新，Windows 会校验并将连接组件放在 `%LOCALAPPDATA%\MaterialsOrganize\adb\35.0.2`，不改系统 PATH。Mac 如需单独运行源码检测脚本，可用 `--adb "/Applications/素材整理助手.app/Contents/Helpers/adb"` 指向已安装应用中的 ADB。
 
-手动安装可从 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) 下载对应系统的压缩包，解压后把整个 `platform-tools` 文件夹放在启动器旁边。Windows 请保留同目录的 DLL。若使用源码，需要 Python 3.9 或更高版本，仅用标准库。ADB 查找顺序为指定路径、项目内、Android SDK 目录、PATH。
+仅源码开发时，可自行准备 [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)。检测脚本使用 Python 3.9 或更高版本，仅依赖标准库。显式指定 `--adb` 优先。打包版默认使用经过校验的内置文件，源码版按项目内、Android SDK 目录、常用安装目录和 PATH 查找。
 
 ### 如何理解报告
 

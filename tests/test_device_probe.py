@@ -3,7 +3,7 @@ import json
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -52,9 +52,11 @@ class DeviceTests(unittest.TestCase):
             self.assertNotIn("ro.serialno", adb.shell.call_args.args[0])
 
     def test_timeout(self):
-        with patch("subprocess.run", side_effect=subprocess.TimeoutExpired("adb", 1)):
-            with self.assertRaisesRegex(probe.ProbeError, "超时"):
-                probe.Adb("adb").run("devices")
+        with (
+            patch("subprocess.run", side_effect=subprocess.TimeoutExpired("adb", 1)),
+            self.assertRaisesRegex(probe.ProbeError, "超时"),
+        ):
+            probe.Adb("adb").run("devices")
 
     def test_read_limit(self):
         adb = Mock()
@@ -169,17 +171,82 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(data["write_test"], "not_run")
 
 
-class WindowsSetupTests(unittest.TestCase):
-    def test_invalid_download_is_rejected(self):
-        from scripts import windows_start
-        with tempfile.TemporaryDirectory() as temp, patch("urllib.request.urlopen", return_value=io.BytesIO(b"bad")):
-            with self.assertRaisesRegex(OSError, "校验失败"):
-                windows_start.install(Path(temp))
-            self.assertEqual(list(Path(temp).iterdir()), [])
+class OfflineBridgeTests(unittest.TestCase):
+    def setUp(self):
+        import hashlib
 
-    def test_no_overwrite(self):
+        from scripts import bridge
+
+        self.bridge = bridge
+        bridge.bundled.cache_clear()
+        self.addCleanup(bridge.bundled.cache_clear)
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "含空格的 应用"
+        self.cache = Path(temp.name) / "Local"
+        self.source = self.root / "runtime" / "adb"
+        self.source.mkdir(parents=True)
+        (self.source.parent / "python.exe").touch()
+        hashes = {}
+        for name in ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll"):
+            data = name.encode("ascii")
+            (self.source / name).write_bytes(data)
+            hashes[name] = hashlib.sha256(data).hexdigest()
+        for context in (
+            patch.dict(bridge.HASHES, {"win": hashes}),
+            patch("sys.platform", "win32"),
+            patch.dict("os.environ", {"LOCALAPPDATA": str(self.cache), "PATH": ""}),
+            patch.object(cli, "ROOT", self.root),
+            patch("urllib.request.urlopen", side_effect=AssertionError("不能下载")),
+        ):
+            context.start()
+            self.addCleanup(context.stop)
+
+    def test_offline_launch_and_repair(self):
         from scripts import windows_start
-        with tempfile.TemporaryDirectory() as temp:
-            (Path(temp) / "platform-tools").mkdir()
-            with self.assertRaisesRegex(OSError, "不会覆盖"):
-                windows_start.install(Path(temp))
+
+        app = cli.find_adb()
+        self.assertTrue(app.is_relative_to(self.cache))
+        self.assertEqual(sorted(p.name for p in app.parent.iterdir()), sorted(self.bridge.HASHES["win"]))
+        app.write_bytes(b"corrupt")
+        self.bridge.bundled.cache_clear()
+        self.assertEqual(cli.find_adb().read_bytes(), b"adb.exe")
+        with patch.object(cli, "main", return_value=0) as run:
+            self.assertEqual(windows_start.start(), 0)
+            run.assert_called_once_with(["--wait", "180", "--show-paths"])
+
+    def test_self_test_never_uses_a_previous_cache(self):
+        self.assertEqual(self.bridge.bundled(self.root, True), self.source / "adb.exe")
+        self.assertFalse(self.cache.exists())
+
+    def test_partial_package_never_executes_unknown_path(self):
+        (self.source / "AdbWinApi.dll").unlink()
+        with (
+            patch("shutil.which", side_effect=AssertionError("不能回退")),
+            self.assertRaisesRegex(probe.ProbeError, "内置"),
+        ):
+            cli.find_adb()
+
+    def test_explicit_probe_override_still_works(self):
+        self.assertEqual(cli.find_adb(__file__), Path(__file__).resolve())
+        self.assertFalse(self.cache.exists())
+
+    def test_mac_frozen_uses_only_helpers(self):
+        import hashlib
+
+        binary = self.root / "Contents" / "MacOS" / "素材整理助手"
+        helper = self.root / "Contents" / "Helpers" / "adb"
+        helper.parent.mkdir(parents=True)
+        helper.write_bytes(b"fake-mac")
+        helper.chmod(0o755)
+        with (
+            patch("sys.platform", "darwin"),
+            patch("sys.frozen", True, create=True),
+            patch("sys.executable", str(binary)),
+            patch.dict(self.bridge.HASHES, {"darwin": {"adb": hashlib.sha256(b"fake-mac").hexdigest()}}),
+        ):
+            self.assertEqual(cli.find_adb().resolve(), helper.resolve())
+            self.bridge.bundled.cache_clear()
+            helper.write_bytes(b"corrupt")
+            with self.assertRaisesRegex(probe.ProbeError, "内置"):
+                cli.find_adb()

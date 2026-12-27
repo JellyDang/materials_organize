@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import QSize, QSysInfo, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QMessageBox,
     QPlainTextEdit,
@@ -148,20 +149,36 @@ class AboutDialog(QDialog):
         preview.deleteLater()
 
     def show_license(self):
-        try:
-            text = LICENSE_FILE.read_text(encoding="utf-8")
-        except (OSError, UnicodeError):
-            QMessageBox.information(self, "无法读取使用协议", "请在项目主页查看 LICENSE 文件。")
-            return
         dialog = QDialog(self)
         dialog.setWindowTitle("素材整理助手 · 使用协议")
         layout = QVBoxLayout(dialog)
+        docs = ROOT / "docs"
+        choices = QComboBox()
+        choices.setAccessibleName("选择协议或第三方声明")
+        choices.addItem("素材整理助手免费使用许可协议", LICENSE_FILE)
+        choices.addItem("第三方组件与版权声明", docs / "THIRD_PARTY_NOTICES.md")
+        choices.addItem("第三方源码地址与 SHA-256", docs / "sources.json")
+        for path in sorted((docs / "licenses").glob("*.txt")):
+            choices.addItem(path.stem, path)
+        layout.addWidget(choices)
         body = QPlainTextEdit()
         body.setReadOnly(True)
         body.setAccessibleName("使用协议全文")
         body.setStyleSheet("QPlainTextEdit {font-size:14px; padding:12px; border:0;}")
-        body.setPlainText(text)
+
+        def display():
+            try:
+                text = choices.currentData().read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                text = "无法读取本地文件，请在项目主页查看 LICENSE 和 docs 目录。"
+            body.setPlainText(text)
+
+        choices.currentIndexChanged.connect(display)
+        display()
         layout.addWidget(body)
+        layout.addWidget(
+            label("本软件使用 Qt、FFmpeg 等第三方库，许可和源码见上方列表。", 12, SOFT), 0, CENTER
+        )
         layout.addWidget(button("关闭", dialog.reject), 0, CENTER)
         size = self.screen().availableGeometry()
         dialog.resize(min(620, size.width() - 60), min(640, self.height()))

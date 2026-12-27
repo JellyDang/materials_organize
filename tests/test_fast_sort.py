@@ -6,7 +6,7 @@ import threading
 import unittest
 from dataclasses import replace
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEventLoop, QTimer
@@ -88,6 +88,25 @@ class FastSortTests(unittest.TestCase):
             pool.shutdown(wait=True)
         self.w.deleteLater()
         QTest.qWait(5)
+
+    def test_single_undo_preserves_reversed_order_without_model_reset(self):
+        w = self.w
+        self.src.release.set()
+        w.filter(1)
+        w.sort()
+        original = list(w.queue)
+        w.select(original[1].key)
+        self.wait(lambda: w.ready)
+        w.assign(self.a)
+        self.wait(lambda: not w.moves)
+        with patch.object(w.rail.rows, "reset", wraps=w.rail.rows.reset) as reset:
+            w.revert()
+            self.wait(lambda: not w.busy)
+            reset.assert_not_called()
+        self.assertEqual(w.queue, original)
+        self.assertEqual(w.groups, w.lib.groups()[0])
+        self.assertEqual(w.key, original[1].key)
+        self.assertEqual(w.totals, (4, 4, 0))
 
     def test_switch_layouts_with_pending_phone_writes(self):
         w = self.w

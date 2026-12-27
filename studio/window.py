@@ -1,3 +1,4 @@
+import sqlite3
 from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -37,7 +38,7 @@ from .cache import Thumbnails
 from .library import DEMO, demo_library
 from .options import Preferences
 from .phone import Phone, detect
-from .preview import Stream, VideoBuffer, decode
+from .preview import FrameGrabber, Stream, VideoBuffer, decode
 from .sources import Sources
 from .update_dialog import UpdateDialog
 from .widgets import (
@@ -107,6 +108,8 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.jobs = Dispatch()
         self.shortcuts = []
         self.lib = self.stream = None
+        self.frames = None
+        self.frame_tasks = deque()
         self.moves = deque()
         self.undo_requested = False
         self.save_position = QTimer(self)
@@ -464,10 +467,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
                 if self.lib:
                     self.disconnect()
                 self.failed = None
-                if "未找到 ADB" in error:
-                    self.connection.setText("手机连接需要安装 ADB，整理本地文件夹无需安装。")
-                else:
-                    self.connection.setText(error)
+                self.connection.setText(error)
                 self.connection.setToolTip(error)
             elif adb.serial != self.serial and self.failed != adb.serial:
                 if self.lib:
@@ -482,7 +482,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.connection.setText("正在获取图集、图片和视频信息，请保持手机连接。")
         self.pages.setCurrentWidget(self.waiting)
         self.stop_video()
-        self.session += 1
+        self.reset_session()
 
         def ready(lib, error):
             self.set_busy(False)
@@ -506,12 +506,19 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.left.setEnabled(not busy)
         self.right.setEnabled(not busy)
 
+    def reset_session(self):
+        self.session += 1
+        self.frame_tasks.clear()
+        self.inflight.clear()
+        if self.frames:
+            self.frames.stop()
+
     def disconnect(self):
         if self.busy or self.moves:
             return
         if self.save_position.isActive():
             self.save()
-        self.session += 1
+        self.reset_session()
         self.stop_video()
         self.ready = False
         self.leave_workspace()
@@ -536,7 +543,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
             self.start(demo_library())
 
     def start(self, lib):
-        self.session += 1
+        self.reset_session()
         self.cache.clear()
         self.lib = lib
         self.rail.durations.clear()
@@ -611,16 +618,19 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.save_position.stop()
         if self.lib and self.lib.store and self.configured:
             key, mode, desc = self.resume if self.browsing else (self.key, self.mode, self.desc)
-            self.lib.store.save(
-                {
-                    "albums": self.lib.albums,
-                    "pinned": sorted(self.lib.pinned),
-                    "covers": self.lib.covers,
-                    "mode": mode,
-                    "desc": desc,
-                    "key": key,
-                }
-            )
+            try:
+                self.lib.store.save(
+                    {
+                        "albums": self.lib.albums,
+                        "pinned": sorted(self.lib.pinned),
+                        "covers": self.lib.covers,
+                        "mode": mode,
+                        "desc": desc,
+                        "key": key,
+                    }
+                )
+            except sqlite3.Error:
+                self.note("无法保存图集设置和浏览位置，请检查磁盘空间和写入权限。")
 
     def alert(self, msg):
         QMessageBox.warning(self, "素材整理助手", msg)
@@ -869,7 +879,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
                 return decode(src, m, False)
             digest = self.disk.key(device, m)
             value = self.disk.get(digest)
-            if value is None:
+            if value is None and not m.video:
                 value = decode(src, m, True)
                 self.disk.put(digest, value, epoch)
             return value
@@ -907,7 +917,42 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
             if not thumb and self.key == m.key:
                 self.display_image(m, image)
 
-        self.jobs.submit("thumb" if thumb else "preview", work, done)
+        def cached(image, error):
+            if session != self.session or image or error:
+                done(image, error)
+                return
+
+            def decoded(value):
+                if value and session == self.session and self.disk.limit:
+                    digest = self.disk.key(device, m)
+                    self.jobs.submit("thumb", lambda: self.disk.put(digest, value, epoch), lambda *_: None)
+                done(value, None if value else "无法提取视频首帧")
+
+            self.frame_tasks.append((session, src, m, decoded))
+            if len(self.frame_tasks) == 1:
+                self.next_frame()
+
+        self.jobs.submit("thumb" if thumb else "preview", work, cached if thumb and m.video else done)
+
+    def next_frame(self):
+        while self.frame_tasks and self.frame_tasks[0][0] != self.session:
+            self.frame_tasks.popleft()[3](None)
+        if not self.frame_tasks:
+            return
+        if self.frames is None:
+            self.frames = FrameGrabber(self)
+        _, source, item, callback = self.frame_tasks[0]
+
+        def received(image):
+            if self.frame_tasks and self.frame_tasks[0][3] is callback:
+                self.frame_tasks.popleft()
+                callback(image)
+                self.next_frame()
+
+        try:
+            self.frames.start(source, item, received)
+        except OSError:
+            received(None)
 
     def display_image(self, item, image):
         self.photo.display(image, "无法预览此素材，请检查连接或文件格式。", reset=False)
@@ -941,7 +986,7 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
 
     def step(self, delta):
         if not self.busy and self.queue:
-            self.select(self.queue[(self.pos + delta) % len(self.queue)].key)
+            self.select(None, (self.pos + delta) % len(self.queue))
 
     def rotate(self):
         self.photo.angle = (self.photo.angle + 90) % 360
@@ -1039,6 +1084,8 @@ class Window(QMainWindow, Workspace, DesktopActions, Sources):
         self.stop_video()
         if self.stream:
             self.stream.close()
-        self.session += 1
+        self.reset_session()
+        if self.frames:
+            self.frames.close()
         self.jobs.close()
         event.accept()

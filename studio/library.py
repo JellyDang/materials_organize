@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 from collections import Counter
+from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 
@@ -55,21 +56,40 @@ class Store:
     def __init__(self, path, device):
         self.path = path
         self.device = device
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.executescript("""
             CREATE TABLE IF NOT EXISTS prefs(device TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS moves(id INTEGER PRIMARY KEY, device TEXT,
                 before TEXT, after TEXT, state TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS moves_device_state ON moves(device,state,id);
             CREATE TABLE IF NOT EXISTS batches(move_id INTEGER PRIMARY KEY, batch TEXT NOT NULL);
             """)
 
     def query(self, sql, *params):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             return db.execute(sql, params).fetchall()
 
     def prefs(self):
         rows = self.query("SELECT value FROM prefs WHERE device=?", self.device)
-        return json.loads(rows[0][0]) if rows else {}
+        try:
+            values = json.loads(rows[0][0]) if rows else {}
+        except (ValueError, TypeError):
+            return {}
+        if not isinstance(values, dict):
+            return {}
+        # Corrupt settings must never silently classify source directories as albums.
+        for field in ("albums", "pinned"):
+            if field in values:
+                paths = values[field]
+                if not isinstance(paths, list) or not all(isinstance(p, str) and p for p in paths):
+                    values.pop(field)
+        if "mode" in values and values["mode"] not in (0, 1, 2):
+            values.pop("mode")
+        if "desc" in values and not isinstance(values["desc"], bool):
+            values.pop("desc")
+        if "key" in values and not isinstance(values["key"], str):
+            values.pop("key")
+        return values
 
     def save(self, data):
         self.query("INSERT OR REPLACE INTO prefs VALUES (?,?)", self.device, json.dumps(data))
@@ -79,7 +99,7 @@ class Store:
         return json.dumps(asdict(media))
 
     def begin(self, before, after, batch=None):
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             row = db.execute(
                 "INSERT INTO moves(device,before,after,state) VALUES (?,?,?,'moving')",
                 (self.device, self.encode(before), self.encode(after)),
@@ -89,13 +109,13 @@ class Store:
             return row
 
     def state(self, row, state, after=None):
-        self.query(
-            "UPDATE moves SET state=?,after=coalesce(?,after) WHERE id=? AND device=?",
-            state,
-            self.encode(after) if after else None,
-            row,
-            self.device,
-        )
+        with closing(sqlite3.connect(self.path)) as db, db:
+            changed = db.execute(
+                "UPDATE moves SET state=?,after=coalesce(?,after) WHERE id=? AND device=?",
+                (state, self.encode(after) if after else None, row, self.device),
+            )
+            if changed.rowcount != 1:
+                raise ValueError("移动记录已变化，请刷新后核对文件位置。")
 
     def operations(self, *states):
         slots = ",".join("?" for s in states)
@@ -108,15 +128,20 @@ class Store:
 
     def reconcile(self, items):
         """Classify interrupted actions by observed state. Never retry a write on connect."""
+        interrupted = self.operations("moving", "undoing")
+        self.unresolved_paths = set()
+        if not interrupted:
+            return []
         index = {m.path: m for m in items}
         unresolved = []
-        for n, before, after, state in self.operations("moving", "undoing"):
+        for n, before, after, state in interrupted:
             a, b = index.get(before.path), index.get(after.path)
             if a and not b and same_file(a, before):
                 self.state(n, "cancelled" if state == "moving" else "undone")
             elif b and not a and same_file(b, after):
                 self.state(n, "done")
             else:
+                self.unresolved_paths.update((before.path.casefold(), after.path.casefold()))
                 unresolved.append(before.name)
         return unresolved
 
@@ -151,6 +176,7 @@ class Library:
             h for h in self.history if h[2].key in self.items and same_file(self.items[h[2].key], h[2])
         ]
         self.order = sorted(self.items, key=lambda k: self.items[k].taken, reverse=True)
+        self.rank = {key: i for i, key in enumerate(self.order)}
 
     def pin(self, path):
         self.albums.remove(path)
@@ -228,6 +254,10 @@ class Library:
         targets = set()
         for item, folder in plans:
             target = replace(item, folder=folder).path.casefold()
+            if self.store and (
+                target in self.store.unresolved_paths or item.path.casefold() in self.store.unresolved_paths
+            ):
+                raise ValueError("该文件有未核实的移动记录，请核对原目录和目标目录后刷新。")
             if target in self._paths or target in targets:
                 raise ValueError(f"目标目录或批次中存在同名文件「{item.name}」，未移动。")
             targets.add(target)

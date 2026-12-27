@@ -1,6 +1,6 @@
 """Interactions for the three-panel desktop organizer."""
 
-from bisect import insort_right
+from bisect import bisect_left, insort_right
 from dataclasses import replace
 from uuid import uuid4
 
@@ -377,7 +377,7 @@ class DesktopActions:
             lib.commit(item, result)
             self.moves.popleft()
             self.count += 1
-            insort_right(self.groups[folder], result[1], key=lambda m: -m.taken)
+            insort_right(self.groups[folder], result[1], key=lambda m: lib.rank[m.key])
             self.alist.viewport().update()
             if self.undo_requested:
                 self.undo_requested = False
@@ -416,6 +416,29 @@ class DesktopActions:
         if plans:
             self.transfer(plans, True)
 
+    def restore_single(self, previous, item):
+        # Undo one move without resetting the whole model. Stable rank also breaks timestamp ties.
+        if item.folder in self.groups or previous.folder not in self.groups or self.browsing:
+            return False
+        if self.mode and item.video != (self.mode == 2):
+            return False
+        group = self.groups[previous.folder]
+        if previous not in group:
+            return False
+        group.remove(previous)
+        sign = 1 if self.desc else -1
+        rank = self.lib.rank
+        pos = bisect_left(self.queue, sign * rank[item.key], key=lambda m: sign * rank[m.key])
+        self.rail.rows.insert_at(pos, item)
+        total, photos, videos = self.totals
+        self.totals = total + 1, photos + int(not item.video), videos + int(item.video)
+        self.tab_labels()
+        self.update_progress()
+        self.albums()
+        self.select(None, pos)
+        self.multi(False)
+        return True
+
     def transfer(self, plans, undo):
         self.set_busy(True)
         self.stop_video()
@@ -433,6 +456,9 @@ class DesktopActions:
             self.set_busy(False)
             self.count = max(0, self.count + (-len(moved) if undo else len(moved)))
             self.blocked = uncertain
+            if undo and total == 1 and moved and self.restore_single(plans[0][0], moved[0]):
+                self.note("已撤销 1 项，素材已回到原目录")
+                return
             if undo and moved:
                 if self.mode and any(m.video != (self.mode == 2) for m in moved):
                     self.mode = 0

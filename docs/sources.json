@@ -1,0 +1,70 @@
+{
+  "aosp-adb-platform-tools-35.0.2.tar": {
+    "normalize": "gitiles-tar-v1",
+    "sha256": "5b8cc030e4864f76f6eec9de5aac029737ad0d94b0b47a28f96e51ccb464f3c2",
+    "url": "https://android.googlesource.com/platform/packages/modules/adb/+archive/refs/tags/platform-tools-35.0.2.tar.gz"
+  },
+  "aosp-libusb-platform-tools-35.0.2.tar": {
+    "normalize": "gitiles-tar-v1",
+    "sha256": "893767536b88b9adfa07f981abc7a38fcb40013231e032fdd80ef663f3954c44",
+    "url": "https://android.googlesource.com/platform/external/libusb/+archive/refs/tags/platform-tools-35.0.2.tar.gz"
+  },
+  "aosp-manifest-platform-tools-35.0.2.tar": {
+    "normalize": "gitiles-tar-v1",
+    "sha256": "54955b00b6c726d240884332e6ff7190ba8ee01392be2e790c31264f9fce839b",
+    "url": "https://android.googlesource.com/platform/manifest/+archive/refs/tags/platform-tools-35.0.2.tar.gz"
+  },
+  "aosp-usb-platform-tools-35.0.2.tar": {
+    "normalize": "gitiles-tar-v1",
+    "sha256": "ebf7f084bbc6b5d3756988d5e202503ab5dbc92f00793c4b011a2729dd69f5b2",
+    "url": "https://android.googlesource.com/platform/development/+archive/refs/tags/platform-tools-35.0.2/host/windows/usb.tar.gz"
+  },
+  "ffmpeg-7.1.5.tar.xz": {
+    "sha256": "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f",
+    "url": "https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz"
+  },
+  "libde265-1.1.0.tar.gz": {
+    "sha256": "46c1ddb660a7cceaf05e954180360d265dcb4ce7b5b682a7ab541cd8f55bb93e",
+    "url": "https://codeload.github.com/strukturag/libde265/tar.gz/refs/tags/v1.1.0"
+  },
+  "libde265-1.1.1.tar.gz": {
+    "sha256": "5b4fac677018e6074196e8f9889f3e4a5310e46afbf22a893f620d4e24d3510e",
+    "url": "https://codeload.github.com/strukturag/libde265/tar.gz/refs/tags/v1.1.1"
+  },
+  "libheif-1.23.0.tar.gz": {
+    "sha256": "50ea4fbd1e19c7b8820271d6d0c73f2623fec5d659ce9fae57e48dbeb94fab9a",
+    "url": "https://codeload.github.com/strukturag/libheif/tar.gz/refs/tags/v1.23.0"
+  },
+  "pi_heif-1.4.0.tar.gz": {
+    "sha256": "e1199d9d41d9ecc877cf3ae7322ff099f6404574f2e62da47590cd4ecb9ec554",
+    "url": "https://files.pythonhosted.org/packages/6a/a2/70168b601b41bdf5726dfc8dc110eb4052a2e851fed9c9bdae95910e401d/pi_heif-1.4.0.tar.gz"
+  },
+  "pillow-12.3.0.tar.gz": {
+    "sha256": "3b8182a766685eaa002637e28b4ec8d6b18819a0c71f579bf0dbaa5830297cce",
+    "url": "https://files.pythonhosted.org/packages/1c/3d/bb7fca845737cf9d7dbde16ed1843984665ff2e0a518f5db43e77ec540b9/pillow-12.3.0.tar.gz"
+  },
+  "pyside-setup-everywhere-src-6.11.3.tar.xz": {
+    "sha256": "050819cb05e14d6689f42b56e4fa9c8ff63be2bb339e0c094c45b990b7cabde1",
+    "url": "https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.11.3-src/pyside-setup-everywhere-src-6.11.3.tar.xz"
+  },
+  "qtbase-everywhere-src-6.11.3.tar.xz": {
+    "sha256": "46de0710b594945a5d446ae44354daa386141c6903c53781b2ca547bc62f8f8f",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.3/submodules/qtbase-everywhere-src-6.11.3.tar.xz"
+  },
+  "qtimageformats-everywhere-src-6.11.3.tar.xz": {
+    "sha256": "2759929c7abbc5376120394d1ccac1abbb816bc2791b34ece6c1412d323e6213",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.3/submodules/qtimageformats-everywhere-src-6.11.3.tar.xz"
+  },
+  "qtmultimedia-everywhere-src-6.11.3.tar.xz": {
+    "sha256": "3d172de9bdd137686c3871762a4adff988a1ec0faec15df0c4560cfc417288e6",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.3/submodules/qtmultimedia-everywhere-src-6.11.3.tar.xz"
+  },
+  "qtsvg-everywhere-src-6.11.3.tar.xz": {
+    "sha256": "9bdf6fa4b5a2d91c3eaa2edd12263fdff0ae19d0ac25d3c99946cd4189a07123",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.3/submodules/qtsvg-everywhere-src-6.11.3.tar.xz"
+  },
+  "qttranslations-everywhere-src-6.11.3.tar.xz": {
+    "sha256": "499e3067b91e53675eead7a54a3cd771c30939d04d03b4e67f12167484e290f2",
+    "url": "https://download.qt.io/archive/qt/6.11/6.11.3/submodules/qttranslations-everywhere-src-6.11.3.tar.xz"
+  }
+}

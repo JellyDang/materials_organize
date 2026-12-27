@@ -168,6 +168,10 @@ class LibraryTests(unittest.TestCase):
 
 
 class PreviewTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
     def test_http_ranges(self):
         self.assertEqual(byte_range("bytes=-3", 10), (7, 10))
         with self.assertRaises(ValueError):

@@ -8,8 +8,10 @@ from datetime import datetime
 from pathlib import Path
 
 if __package__:
+    from . import bridge
     from . import device_probe as probe
 else:
+    import bridge
     import device_probe as probe
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +26,12 @@ def find_adb(explicit=None):
         if path.is_file():
             return path.resolve()
         raise probe.ProbeError("指定的 ADB 路径不存在。")
+    try:
+        tool = bridge.bundled(ROOT)
+    except OSError:
+        raise probe.ProbeError("内置手机连接组件无法使用，请检查应用是否完整解压或被安全软件隔离。") from None
+    if tool:
+        return tool
     sdk_dirs = [ROOT, ROOT / ".tools"]
     for var in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
         if os.environ.get(var):
@@ -34,12 +42,19 @@ def find_adb(explicit=None):
         path = base / "platform-tools" / name
         if path.is_file() and os.access(path, os.X_OK):
             return path.resolve()
+    if sys.platform == "darwin":
+        # Finder-launched apps normally do not inherit the user's Homebrew PATH.
+        for prefix in ("/Applications/素材整理助手.app/Contents/Helpers", "/opt/homebrew/bin", "/usr/local/bin"):
+            path = Path(prefix) / name
+            if path.is_file() and os.access(path, os.X_OK):
+                return path
     found = shutil.which(name)
     if found:
         return Path(found)
+    destination = Path.home() / "Library/Android/sdk" if sys.platform == "darwin" else ROOT
     raise probe.ProbeError(
         "未找到 ADB。请下载对应系统的 SDK Platform-Tools 并将 platform-tools 目录放在 "
-        f"{ROOT} 下。\nhttps://developer.android.com/tools/releases/platform-tools")
+        f"{destination} 下。\nhttps://developer.android.com/tools/releases/platform-tools")
 
 
 def inspect_device(adb, show_paths, sample):

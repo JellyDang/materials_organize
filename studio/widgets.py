@@ -206,6 +206,11 @@ class Rows(QAbstractListModel):
         self.values = values
         self.endResetModel()
 
+    def insert_at(self, row, item):
+        self.beginInsertRows(QModelIndex(), row, row)
+        self.values.insert(row, item)
+        self.endInsertRows()
+
     def remove_at(self, row):
         self.beginRemoveRows(QModelIndex(), row, row)
         self.values.pop(row)

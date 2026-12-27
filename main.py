@@ -77,6 +77,14 @@ def main():
     if testing:
         if "--expect-version" in sys.argv and sys.argv[-1] != VERSION:
             return 5
+        from scripts import bridge, check_device
+
+        try:
+            adb = bridge.bundled(check_device.ROOT, self_test=True)
+            if adb and f"Version {bridge.VERSION}-" not in check_device.probe.Adb(adb).run("version", timeout=8):
+                return 6
+        except (OSError, check_device.probe.ProbeError):
+            return 6
         with tempfile.TemporaryDirectory() as directory:
             return run(app, Path(directory), testing=True)
     root = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))

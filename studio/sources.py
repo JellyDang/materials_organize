@@ -108,7 +108,7 @@ class Sources:
         if self.busy or self.moves:
             return
         self.save()
-        self.session += 1
+        self.reset_session()
         self.stop_video()
         self.monitor_phone = False
         self.set_busy(True)

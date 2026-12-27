@@ -15,11 +15,13 @@ iconutil -c icns build/Album.iconset -o build/Album.icns
 .venv/bin/pyinstaller --noconfirm --windowed --paths "$PWD" --name "素材整理助手" --icon build/Album.icns \
   --osx-bundle-identifier local.materials.organize --add-data 'assets:assets' \
   --add-data 'LICENSE:docs' --add-data 'docs/THIRD_PARTY_NOTICES.md:docs' \
-  --add-binary '.tools/platform-tools/adb:platform-tools' \
-  --add-data '.tools/platform-tools/NOTICE.txt:platform-tools' \
-  --collect-submodules av --collect-all pillow_heif --exclude-module numpy main.py
+  --add-data 'docs/licenses:docs/licenses' --add-data 'docs/sources.json:docs' \
+  --additional-hooks-dir scripts/pyinstaller \
+  --collect-all pi_heif --exclude-module av --exclude-module pillow_heif --exclude-module numpy main.py
 
 app="dist/素材整理助手.app"
+.venv/bin/python -m scripts.bundle_adb "$app"
+codesign --verify --strict "$app/Contents/Helpers/adb"
 version=$(.venv/bin/python -c 'from studio.updates import VERSION; print(VERSION)')
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
