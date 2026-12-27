@@ -2,7 +2,7 @@
 
 在 Windows 或 Mac 上分类电脑文件夹和 Android 手机里的照片与视频。默认使用经典三栏，右侧选素材，中间预览，单击目标图集即可连续分类。**分类会移动原文件**，建议先用备份副本熟悉操作。
 
-[下载 v0.3.0 预览版](https://github.com/JellyDang/materials_organize/releases/tag/v0.3.0) · [历史版本](https://github.com/JellyDang/materials_organize/releases) · [关于](#关于) · [在线更新](#在线更新) · [工作台布局](#工作台布局) · [本地文件夹](#本地文件夹) · [手机整理与快捷键](#手机整理) · [只读兼容性检测](#只读兼容性检测) · [从源码运行与构建](#从源码运行与构建)
+[下载 v0.3.0 预览版](https://github.com/JellyDang/materials_organize/releases/tag/v0.3.0) · [历史版本](https://github.com/JellyDang/materials_organize/releases) · [使用授权](#使用授权) · [关于](#关于) · [在线更新](#在线更新) · [工作台布局](#工作台布局) · [本地文件夹](#本地文件夹) · [手机整理与快捷键](#手机整理) · [只读兼容性检测](#只读兼容性检测) · [从源码运行与构建](#从源码运行与构建)
 
 ![首页可选择 Android 手机或电脑文件夹](docs/sources.png)
 
@@ -22,7 +22,15 @@
 可用同版本的 [SHA256SUMS.txt](https://github.com/JellyDang/materials_organize/releases/download/v0.3.0/SHA256SUMS.txt) 核对下载文件。Windows PowerShell 使用 `Get-FileHash .\MaterialsOrganize-Windows-x64.zip`，macOS 终端使用 `shasum -a 256 MaterialsOrganize-macOS-arm64.zip`。
 
 > **预览版验证范围**
-> 100 项自动化测试通过。macOS 应用自检覆盖启动、布局切换、视频播放、本地移动和撤销。Windows 包已检查文件与依赖，尚未在 Windows 上实际运行。Android 手机读写及原生相册刷新仍待真机验证。应用未经正式发行签名及 macOS 公证，系统可能提示无法验证开发者。
+> v0.3.0 发布前通过了 100 项自动化测试。macOS 应用自检覆盖启动、布局切换、视频播放、本地移动和撤销。Windows 包已检查文件与依赖，尚未在 Windows 上实际运行。Android 手机读写及原生相册刷新仍待真机验证。应用未经正式发行签名及 macOS 公证，系统可能提示无法验证开发者。
+
+## 使用授权
+
+**个人和企业均可免费使用，包括在商业项目中整理照片、视频和向客户收取素材整理服务费。** 无需打赏或另行申请。欢迎分享[官方下载链接](https://github.com/JellyDang/materials_organize/releases)。
+
+未经 JellyDang 事先书面授权，禁止二次打包、对外分发软件副本、修改或隐藏作者信息、替换打赏码或转移收款，也禁止销售软件本身、收费提供下载或捆绑销售。需要额外授权时，请通过[项目主页](https://github.com/JellyDang/materials_organize)联系作者。
+
+当前源码版可在「关于 → 使用协议」中离线阅读协议，已发布的 v0.3.0 安装包尚无此入口。完整条款见[《素材整理助手免费使用许可协议》](https://github.com/JellyDang/materials_organize/blob/main/LICENSE)。本协议保留法定权利和 GitHub 允许的查看、Fork 等操作。[第三方组件与素材](docs/THIRD_PARTY_NOTICES.md)按各自许可执行。
 
 ## 关于
 

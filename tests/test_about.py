@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QSysInfo, QTimer
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPlainTextEdit, QPushButton
 
 from studio.about import AboutDialog, TipPreview
 from studio.options import Options
@@ -55,6 +55,28 @@ class AboutTests(unittest.TestCase):
             for title, path in [("JellyDang", "JellyDang"), (REPO, REPO), ("反馈问题", REPO + "/issues")]:
                 find_button(dialog, title).click()
                 self.assertEqual(launch.call_args.args[0].toString(), "https://github.com/" + path)
+        dialog.reject()
+
+    def test_license_matches_repository_and_opens_offline(self):
+        dialog = AboutDialog(self.w)
+        dialog.show()
+        seen = []
+
+        def read_license():
+            view = self.app.activeModalWidget()
+            if view:
+                body = view.findChild(QPlainTextEdit)
+                if body:
+                    seen.append((body.isReadOnly(), body.toPlainText()))
+                view.reject()
+
+        with patch("studio.about.QDesktopServices.openUrl") as browser:
+            QTimer.singleShot(20, read_license)
+            find_button(dialog, "使用协议").click()
+            browser.assert_not_called()
+        original = Path(__file__).resolve().parents[1] / "LICENSE"
+        self.assertEqual(seen, [(True, original.read_text(encoding="utf-8"))])
+        self.assertTrue(dialog.isVisible())
         dialog.reject()
 
     def test_home_close_does_not_check_for_updates(self):

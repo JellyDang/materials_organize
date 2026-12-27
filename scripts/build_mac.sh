@@ -14,6 +14,7 @@ PY
 iconutil -c icns build/Album.iconset -o build/Album.icns
 .venv/bin/pyinstaller --noconfirm --windowed --paths "$PWD" --name "素材整理助手" --icon build/Album.icns \
   --osx-bundle-identifier local.materials.organize --add-data 'assets:assets' \
+  --add-data 'LICENSE:docs' --add-data 'docs/THIRD_PARTY_NOTICES.md:docs' \
   --add-binary '.tools/platform-tools/adb:platform-tools' \
   --add-data '.tools/platform-tools/NOTICE.txt:platform-tools' \
   --collect-submodules av --collect-all pillow_heif --exclude-module numpy main.py

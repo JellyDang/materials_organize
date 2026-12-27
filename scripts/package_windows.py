@@ -26,7 +26,7 @@ def build():
             if name.endswith("._pth"):
                 content += b"\r\n..\\scripts\r\n..\r\n"
             package.writestr("runtime/" + name, content)
-        for name in ("check_windows.cmd", "README.md", "scripts/windows_start.py",
+        for name in ("check_windows.cmd", "README.md", "LICENSE", "docs/THIRD_PARTY_NOTICES.md", "scripts/windows_start.py",
                      "scripts/device_probe.py", "scripts/check_device.py", "tests/test_device_probe.py"):
             package.write(ROOT / name, name)
     print(target)

@@ -7,6 +7,7 @@ from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -17,7 +18,11 @@ from .widgets import BLUE, CENTER, INK, LOGO, SOFT, box, button, label, line, sv
 
 AUTHOR = "JellyDang"
 PROJECT_URL = f"https://github.com/{REPO}"
-TIP_IMAGE = Path(__file__).resolve().parents[1] / "assets" / "wechat-tip.jpg"
+ROOT = Path(__file__).resolve().parents[1]
+TIP_IMAGE = ROOT / "assets" / "wechat-tip.jpg"
+LICENSE_FILE = ROOT / "docs" / "LICENSE"
+if not LICENSE_FILE.is_file():
+    LICENSE_FILE = ROOT / "LICENSE"
 CUP = """<path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM17 9h1.5a3 3 0 0 1 0 6H17M8 3v3m5-3v3"
         stroke="#b46b29" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"""
 
@@ -96,6 +101,7 @@ class AboutDialog(QDialog):
         shell.addWidget(line())
         footer, actions = box(True, 8, (24, 12, 24, 14))
         actions.addWidget(button("反馈问题", lambda: self.visit(PROJECT_URL + "/issues"), style="link"))
+        actions.addWidget(button("使用协议", self.show_license, style="link"))
         actions.addStretch()
         actions.addWidget(button("关闭", self.reject))
         actions.addWidget(button("检查更新", self.accept, style="primary"))
@@ -140,6 +146,27 @@ class AboutDialog(QDialog):
         preview = TipPreview(self, self.tip_image)
         preview.exec()
         preview.deleteLater()
+
+    def show_license(self):
+        try:
+            text = LICENSE_FILE.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            QMessageBox.information(self, "无法读取使用协议", "请在项目主页查看 LICENSE 文件。")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("素材整理助手 · 使用协议")
+        layout = QVBoxLayout(dialog)
+        body = QPlainTextEdit()
+        body.setReadOnly(True)
+        body.setAccessibleName("使用协议全文")
+        body.setStyleSheet("QPlainTextEdit {font-size:14px; padding:12px; border:0;}")
+        body.setPlainText(text)
+        layout.addWidget(body)
+        layout.addWidget(button("关闭", dialog.reject), 0, CENTER)
+        size = self.screen().availableGeometry()
+        dialog.resize(min(620, size.width() - 60), min(640, self.height()))
+        dialog.exec()
+        dialog.deleteLater()
 
     def visit(self, url):
         if not QDesktopServices.openUrl(QUrl(url)):

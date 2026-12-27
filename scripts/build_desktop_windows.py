@@ -84,6 +84,7 @@ def main():
                 package.write(path, "runtime/" + rel.as_posix())
         files = [
             "README.md",
+            "docs/THIRD_PARTY_NOTICES.md",
             "docs/workbench.png",
             "docs/sources.png",
             "docs/local-workbench.png",
@@ -99,6 +100,8 @@ def main():
             "scripts/device_probe.py",
             "scripts/check_device.py",
         ]
+        # The v0.3.0 updater only replaces known top-level paths.
+        package.write(ROOT / "LICENSE", "docs/LICENSE")
         for name in files:
             package.write(ROOT / name, name)
         for name in ["check_windows.cmd", "launch_windows.cmd"]:
