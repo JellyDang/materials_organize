@@ -1,4 +1,5 @@
 import sys
+from datetime import datetime
 
 from PySide6.QtCore import (
     QAbstractListModel,
@@ -25,11 +26,14 @@ from PySide6.QtWidgets import (
     QLabel,
     QListView,
     QPushButton,
+    QSizePolicy,
     QStyle,
     QStyledItemDelegate,
     QVBoxLayout,
     QWidget,
 )
+
+from .layouts import RATIOS, Layout
 
 BLUE = "#4059ee"
 INK = "#182238"
@@ -38,6 +42,8 @@ FONT = "PingFang SC" if sys.platform == "darwin" else "Microsoft YaHei UI"
 CENTER = Qt.AlignmentFlag.AlignCenter
 LEFT = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
 ICONS = {
+    "layout": "M3 4h18v16H3zM9 4v16M16 4v16",
+    "close": "M6 6l12 12M18 6L6 18",
     "pin": "M8 3h8l-1 7 4 4v1H5v-1l4-4zM12 15v6",
     "more": "M4 12h.1M12 12h.1M20 12h.1",
     "check": "M5 12l4 4 10-10",
@@ -95,6 +101,10 @@ QLineEdit {background:#f4f6fa;padding:8px;border-radius:7px;border:1px solid #ed
 QListView {border:none;outline:none;background:white;}
 QListWidget::item {padding:7px;}
 QListWidget::item:selected {background:#e7ebff;color:#22317b;}
+QScrollBar:horizontal {background:transparent;height:7px;}
+QScrollBar::handle:horizontal {background:#c8cfdc;min-width:28px;border-radius:3px;}
+QScrollBar::add-line:horizontal,QScrollBar::sub-line:horizontal {width:0;}
+QScrollBar::add-page:horizontal,QScrollBar::sub-page:horizontal {background:transparent;}
 QScrollBar:vertical {background:transparent;width:7px;}
 QScrollBar::handle:vertical {background:#c8cfdc;min-height:28px;border-radius:3px;}
 QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0;}
@@ -210,14 +220,17 @@ class Rows(QAbstractListModel):
             return v[0] if isinstance(v, tuple) else v.path
 
 
-def cropped(p, image, rect, radius):
+def cropped(p, image, rect, radius, crop=True):
     path = QPainterPath()
     path.addRoundedRect(rect, radius, radius)
     p.fillPath(path, QColor("#e6ebf5"))
     if image and not image.isNull():
         p.save()
         p.setClipPath(path)
-        size = image.size().scaled(rect.size().toSize(), Qt.AspectRatioMode.KeepAspectRatioByExpanding)
+        size = image.size().scaled(
+            rect.size().toSize(),
+            Qt.AspectRatioMode.KeepAspectRatioByExpanding if crop else Qt.AspectRatioMode.KeepAspectRatio,
+        )
         dest = QRectF(0, 0, size.width(), size.height())
         dest.moveCenter(rect.center())
         p.drawImage(dest, image)
@@ -230,8 +243,163 @@ class Tiles(QStyledItemDelegate):
         self.view, self.album, self.thumb = view, album, thumb
 
     def sizeHint(self, option, index):
-        w = self.view.viewport().width()
-        return QSize(w, 70 if self.album else max(88, round(w * 0.635)))
+        return self.view.cell()
+
+    def album_tile(self, p, r, value, hover, row):
+        view = self.view
+        path, items, num = value
+        cfg = view.config
+        style = cfg.album_style
+        stack = style in ("large", "grid") and (not view.strip or r.height() >= 92)
+        compact = style == "compact" or (view.strip and r.height() < 60)
+        selected = view.active == path
+        if hover or selected or view.strip:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#e7ecff" if hover or selected else "#f2f5fb"))
+            p.drawRoundedRect(r.adjusted(5, 3, -5, -3), 9, 9)
+        side = min(cfg.cover, r.height() - 14, r.width() * 0.36)
+        if compact:
+            side = min(side, 26)
+        if stack:
+            side = max(16, min(r.width() - 16, r.height() - cfg.font - 17 - 17 * cfg.counts))
+        x, y = r.left() + 12, r.center().y() - side / 2
+        if stack:
+            x, y = r.center().x() - side / 2, r.top() + 6
+        if cfg.covers:
+            target = QRectF(x, y, side, side)
+            cropped(p, self.thumb(view.covers.get(path) or items[0]) if items else None, target, 7)
+            if not items:
+                icon("folder", BLUE).paint(
+                    p, target.adjusted(side * 0.2, side * 0.2, -side * 0.2, -side * 0.2).toRect()
+                )
+        if path in view.pinned:
+            cx = x + side - 5 if cfg.covers else r.left() + 7
+            cy = y + 5 if cfg.covers else r.top() + 7
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(BLUE))
+            p.drawEllipse(QPointF(cx, cy), 6, 6)
+            icon("pin", "#fff").paint(p, QRectF(cx - 5, cy - 5, 10, 10).toRect())
+        number = cfg.numbers and num <= 9
+        badge = hover or number
+        bx = r.right() - 32
+        by = r.top() + 5 if stack and cfg.covers else r.center().y() - 11
+        if badge:
+            b = QRectF(bx, by, 23, 22)
+            p.setBrush(QColor("#ffffff"))
+            p.setPen(QPen(QColor("#dce4f3"), 1))
+            p.drawRoundedRect(b, 6, 6)
+            if hover:
+                icon("more", BLUE).paint(p, b.toRect())
+            else:
+                p.setFont(font(11, True))
+                p.setPen(QColor(BLUE))
+                p.drawText(b, CENTER, str(num))
+        start = r.left() + 10 if stack or not cfg.covers else x + side + 10
+        reserve = 36 if badge and not (stack and cfg.covers) else 10
+        space = max(1, int(r.right() - start - reserve))
+        detail = f"{len(items):,} 项" if cfg.counts else ""
+        if view.show_parents and "/" in path and not compact:
+            detail = (detail + " · " if detail else "") + path.rsplit("/", 1)[0]
+        single = compact or not detail
+        baseline = (
+            y + side + 3
+            if stack and cfg.covers
+            else r.center().y() - (cfg.font + 6 + (0 if single else 18)) / 2
+        )
+        p.setFont(font(cfg.font, True))
+        p.setPen(QColor(INK))
+        align = CENTER if stack and cfg.covers else LEFT
+        text = path.rsplit("/", 1)[-1]
+        extra = min(space // 2, 34) if compact and detail else 0
+        p.drawText(
+            QRectF(start, baseline, space - extra, cfg.font + 6),
+            align,
+            p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, space - extra),
+        )
+        if detail:
+            p.setFont(font(11 if compact else 12))
+            p.setPen(QColor(SOFT))
+            rect = QRectF(start, baseline + cfg.font + 6, space, 18)
+            if compact:
+                rect = QRectF(start + space - extra, baseline, extra, cfg.font + 6)
+            p.drawText(
+                rect,
+                align,
+                p.fontMetrics().elidedText(detail, Qt.TextElideMode.ElideMiddle, int(rect.width())),
+            )
+        if view.drop_mark and view.drop_mark[0] == row:
+            p.setPen(QPen(QColor(BLUE), 3))
+            if view.across:
+                x = r.right() - 2 if view.drop_mark[1] else r.left() + 2
+                p.drawLine(QPointF(x, r.top() + 4), QPointF(x, r.bottom() - 4))
+            else:
+                y = r.bottom() - 2 if view.drop_mark[1] else r.top() + 2
+                p.drawLine(QPointF(r.left() + 8, y), QPointF(r.right() - 8, y))
+
+    def media_tile(self, p, r, m, row):
+        view = self.view
+        cfg = view.config
+        pad = cfg.gap
+        margin = pad + 8 if not view.strip and not view.across else pad
+        details = []
+        if cfg.filename:
+            details.append(m.name)
+        fields = []
+        if cfg.date and m.taken:
+            try:
+                fields.append(datetime.fromtimestamp(m.taken).strftime("%Y/%m/%d"))
+            except (OSError, ValueError, OverflowError):
+                pass
+        if cfg.filesize:
+            fields.append(f"{m.size / 1048576:.1f} MB")
+        if cfg.date or cfg.filesize:
+            details.append("  ·  ".join(fields))
+        t = r.adjusted(margin, pad, -margin, -pad - 18 * len(details))
+        if min(t.width(), t.height()) < 5:
+            return
+        if view.strip:
+            height = min(t.height(), t.width() * (RATIOS[cfg.ratio] or 0.635))
+            t.setTop(t.top() + (t.height() - height) / 2)
+            t.setHeight(height)
+        elif t.width() > cfg.thumb:
+            t.setWidth(cfg.thumb)
+            t.moveLeft(r.center().x() - t.width() / 2)
+        cropped(p, self.thumb(m), t, 7, cfg.crop and cfg.ratio != "original")
+        if row == view.currentIndex().row():
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(BLUE), 2.5))
+            p.drawRoundedRect(t.adjusted(-1.5, -1.5, 1.5, 1.5), 9, 9)
+        if view.multi:
+            checked = m.key in view.marked
+            p.setPen(QPen(QColor("white"), 1.5))
+            p.setBrush(QColor(BLUE) if checked else QColor(10, 20, 38, 120))
+            p.drawEllipse(t.topLeft() + QPointF(14, 14), 10, 10)
+            if checked:
+                icon("check", "#fff").paint(p, QRectF(t.left() + 5, t.top() + 5, 18, 18).toRect())
+        if m.video:
+            duration = m.duration or view.durations.get(m.key)
+            stamp = clock(duration) if cfg.duration and duration else ""
+            if cfg.video_badge:
+                stamp = "▶  " + (stamp or "视频")
+            if stamp:
+                p.setFont(font(11, True))
+                width = min(t.width() - 4, p.fontMetrics().horizontalAdvance(stamp) + 14)
+                b = QRectF(t.right() - width - 3, t.bottom() - 23, width, 20)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(12, 18, 30, 185))
+                p.drawRoundedRect(b, 5, 5)
+                p.setPen(QColor("#fff"))
+                p.drawText(
+                    b, CENTER, p.fontMetrics().elidedText(stamp, Qt.TextElideMode.ElideRight, int(width))
+                )
+        for i, text in enumerate(details):
+            p.setPen(QColor(INK if cfg.filename and not i else SOFT))
+            p.setFont(font(12 if cfg.filename and not i else 11))
+            p.drawText(
+                QRectF(t.left(), t.bottom() + 3 + i * 18, t.width(), 17),
+                LEFT,
+                p.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, int(t.width())),
+            )
 
     def paint(self, p, option, index):
         p.save()
@@ -240,73 +408,11 @@ class Tiles(QStyledItemDelegate):
             r = QRectF(option.rect)
             value = index.model().values[index.row()]
             if self.album:
-                path, items, shortcut = value
-                hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
-                if hover or self.view.active == path:
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor("#edf1ff"))
-                    p.drawRoundedRect(r.adjusted(6, 2, -5, -2), 10, 10)
-                target = QRectF(15, r.y() + 11, 48, 48)
-                cropped(p, self.thumb(items[0]) if items else None, target, 8)
-                if not items:
-                    icon("folder", BLUE).paint(p, target.adjusted(12, 12, -12, -12).toRect())
-                p.setPen(QColor(INK))
-                p.setFont(font(14, True))
-                name = path.rsplit("/", 1)[-1]
-                badge = shortcut < 10 and r.width() > 188
-                text = p.fontMetrics().elidedText(
-                    name, Qt.TextElideMode.ElideRight, int(r.width() - 82 - 32 * (badge or hover))
+                self.album_tile(
+                    p, r, value, bool(option.state & QStyle.StateFlag.State_MouseOver), index.row()
                 )
-                p.drawText(r.adjusted(75, 10, -4, -26), LEFT, text)
-                p.setFont(font(12))
-                p.setPen(QColor(SOFT))
-                detail = f"{len(items):,} 项"
-                if self.view.show_parents and "/" in path:
-                    detail += " · " + path.rsplit("/", 1)[0]
-                detail = p.fontMetrics().elidedText(detail, Qt.TextElideMode.ElideMiddle, int(r.width() - 86))
-                p.drawText(r.adjusted(75, 34, -8, -10), LEFT, detail)
-                if path in self.view.pinned:
-                    p.setBrush(QColor(BLUE))
-                    p.setPen(QPen(QColor("white"), 1.5))
-                    p.drawEllipse(QPointF(57, r.y() + 16), 10, 10)
-                    icon("pin", "#ffffff").paint(p, QRectF(50, r.y() + 9, 14, 14).toRect())
-                if hover:
-                    icon("more", BLUE).paint(p, QRectF(r.right() - 35, r.y() + 25, 20, 20).toRect())
-                elif badge:
-                    b = QRectF(r.right() - 36, r.y() + 24, 22, 22)
-                    p.setPen(QPen(QColor("#dee3ed")))
-                    p.setBrush(QColor("#f9fafd"))
-                    p.drawRoundedRect(b, 5, 5)
-                    p.setPen(QColor(SOFT))
-                    p.drawText(b, CENTER, str(shortcut))
-                if self.view.drop_mark and self.view.drop_mark[0] == index.row():
-                    p.setPen(QPen(QColor(BLUE), 3))
-                    y = r.bottom() - 2 if self.view.drop_mark[1] else r.top() + 2
-                    p.drawLine(QPointF(8, y), QPointF(r.right() - 8, y))
             else:
-                t = r.adjusted(14, 6, -14, -6)
-                cropped(p, self.thumb(value), t, 8)
-                if index.row() == self.view.currentIndex().row():
-                    p.setBrush(Qt.BrushStyle.NoBrush)
-                    p.setPen(QPen(QColor(BLUE), 3))
-                    p.drawRoundedRect(t.adjusted(-3, -3, 3, 3), 11, 11)
-                if self.view.multi:
-                    checked = value.key in self.view.marked
-                    p.setPen(QPen(QColor("white"), 1.6))
-                    p.setBrush(QColor(BLUE) if checked else QColor(10, 20, 38, 120))
-                    p.drawEllipse(t.topLeft() + QPointF(17, 17), 10, 10)
-                    if checked:
-                        icon("check", "#ffffff").paint(
-                            p, QRectF(t.topLeft() + QPointF(8, 8), QSize(18, 18)).toRect()
-                        )
-                if value.video:
-                    p.setPen(Qt.PenStyle.NoPen)
-                    p.setBrush(QColor(12, 18, 30, 180))
-                    b = QRectF(t.right() - 72, t.bottom() - 29, 65, 22)
-                    p.drawRoundedRect(b, 5, 5)
-                    p.setPen(QColor("white"))
-                    p.setFont(font(11, True))
-                    p.drawText(b, CENTER, "▶  " + (clock(value.duration) if value.duration else "视频"))
+                self.media_tile(p, r, value, index.row())
         finally:
             p.restore()
 
@@ -318,6 +424,12 @@ class Rail(QListView):
 
     def __init__(self, album, thumb, clicked):
         super().__init__()
+        self.config = Layout()
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        self.covers = {}
+        self.durations = {}
+        self.strip = self.across = False
+        self.setHorizontalScrollMode(QListView.ScrollMode.ScrollPerPixel)
         self.show_parents = False
         self.album = album
         self.marked, self.pinned = set(), set()
@@ -338,6 +450,62 @@ class Rail(QListView):
             "拖动图集排序，右键查看内容或置顶" if album else "按住 Ctrl / ⌘ 多选，按住 Shift 连选"
         )
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+
+    def arrange(self, cfg, horizontal):
+        self.config = cfg
+        self.strip = horizontal if self.album or cfg.flow == "auto" else cfg.flow == "horizontal"
+        self.across = self.strip or (cfg.album_style == "grid" if self.album else cfg.columns != 1)
+        self.pressed_at = self.drop_mark = None
+        self.setFlow(QListView.Flow.LeftToRight if self.across else QListView.Flow.TopToBottom)
+        self.setWrapping(self.across and not self.strip)
+        policy = Qt.ScrollBarPolicy
+        self.setHorizontalScrollBarPolicy(
+            policy.ScrollBarAsNeeded if self.strip else policy.ScrollBarAlwaysOff
+        )
+        self.setVerticalScrollBarPolicy(policy.ScrollBarAlwaysOff if self.strip else policy.ScrollBarAsNeeded)
+        self.scheduleDelayedItemsLayout()
+        self.viewport().update()
+
+    def cell(self):
+        cfg = self.config
+        # Wrapped lists reserve the scrollbar even while Qt is measuring a short list.
+        vw = (
+            max(1, self.width() - self.verticalScrollBar().sizeHint().width())
+            if self.across and not self.strip
+            else max(1, self.viewport().width())
+        )
+        vh = max(1, self.viewport().height())
+        if self.album:
+            if self.strip:
+                return QSize(max(194, cfg.cover + 146), vh)
+            if cfg.album_style == "compact":
+                return QSize(vw, max(40, cfg.font + 18))
+            if cfg.album_style == "list":
+                return QSize(vw, max(cfg.cover + 22 if cfg.covers else 0, cfg.font + 38))
+            n = (cfg.album_columns or max(1, vw // 133)) if self.across else 1
+            w = max(1, vw - 1) // min(n, max(1, vw // 102))
+            side = min(w - 16, round(cfg.cover * (3.5 if not self.across else 2))) if cfg.covers else 0
+            return QSize(w, side + cfg.font + 24 + 18 * cfg.counts)
+        extra = 18 * (int(cfg.filename) + int(cfg.date or cfg.filesize))
+        ratio = RATIOS[cfg.ratio] or 0.635
+        if self.strip:
+            width = min(cfg.thumb, max(60, int((vh - extra - 2 * cfg.gap) / ratio)))
+            return QSize(width + cfg.gap * 2, max(1, vh))
+        n = cfg.columns or max(1, vw // (cfg.thumb + cfg.gap * 2))
+        w = max(1, vw - 1) // min(n, max(1, vw // (66 + 2 * cfg.gap)))
+        inner = min(w - 2 * cfg.gap - (0 if self.across else 16), cfg.thumb)
+        height = round(max(48, inner * ratio)) + 2 * cfg.gap
+        if cfg.ratio == "auto" and not self.across and cfg.thumb == 252:
+            height = max(88, round(min(300, w) * 0.635))
+        return QSize(w, height + extra)
+
+    def wheelEvent(self, event):
+        if self.strip and not event.angleDelta().x() and not event.pixelDelta().x():
+            scroll = self.horizontalScrollBar()
+            scroll.setValue(scroll.value() - (event.pixelDelta().y() or event.angleDelta().y()))
+            event.accept()
+        else:
+            super().wheelEvent(event)
 
     def mousePressEvent(self, event):
         pos = event.position().toPoint()
@@ -363,11 +531,19 @@ class Rail(QListView):
         ):
             return
         self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
-        scroll = self.verticalScrollBar()
-        if pos.y() < 18 or pos.y() > self.viewport().height() - 18:
-            scroll.setValue(scroll.value() + (-12 if pos.y() < 18 else 12))
+        scroll = self.horizontalScrollBar() if self.strip else self.verticalScrollBar()
+        coord, extent = (
+            (pos.x(), self.viewport().width()) if self.strip else (pos.y(), self.viewport().height())
+        )
+        if coord < 18 or coord > extent - 18:
+            scroll.setValue(scroll.value() + (-12 if coord < 18 else 12))
         idx = self.indexAt(pos)
-        self.drop_mark = (idx.row(), pos.y() > self.visualRect(idx).center().y())
+        self.drop_mark = (
+            idx.row(),
+            pos.x() > self.visualRect(idx).center().x()
+            if self.across
+            else pos.y() > self.visualRect(idx).center().y(),
+        )
         self.viewport().update()
 
     def mouseReleaseEvent(self, event):
@@ -385,13 +561,24 @@ class Rail(QListView):
         row = idx.row()
         if mark:
             if row != i:
-                self.dropped.emit(values[i][0], values[row][0], pos.y() > self.visualRect(idx).center().y())
+                self.dropped.emit(
+                    values[i][0],
+                    values[row][0],
+                    pos.x() > self.visualRect(idx).center().x()
+                    if self.across
+                    else pos.y() > self.visualRect(idx).center().y(),
+                )
             return
         if i != row or (start - pos).manhattanLength() >= QApplication.startDragDistance():
             return
         if not self.album:
             self.picked.emit(i, mods)
-        elif pos.x() > self.viewport().width() - 42:
+        elif pos.x() > self.visualRect(idx).right() - 34 and (
+            not self.config.covers
+            or self.config.album_style not in ("large", "grid")
+            or pos.y() < self.visualRect(idx).top() + 32
+            or (self.strip and self.cell().height() < 92)
+        ):
             self.menu.emit(values[i][0], self.viewport().mapToGlobal(pos))
         else:
             self.action(values[i])
@@ -402,11 +589,14 @@ class Photo(QWidget):
 
     def __init__(self):
         super().__init__()
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.fit = "fit"
         self.display(None, "")
 
-    def display(self, image, message=""):
+    def display(self, image, message="", *, reset=True):
         self.image, self.message = image, message
-        self.angle, self.factor, self.offset = 0, 1, QPointF()
+        if reset:
+            self.angle, self.factor, self.offset = 0, 1, QPointF()
         self.update()
 
     def zoom(self, by):
@@ -425,7 +615,7 @@ class Photo(QWidget):
         self.anchor = event.position()
 
     def mouseMoveEvent(self, event):
-        if self.factor > 1 and hasattr(self, "anchor"):
+        if (self.factor > 1 or self.fit != "fit") and hasattr(self, "anchor"):
             self.offset += event.position() - self.anchor
             self.anchor = event.position()
             self.update()
@@ -439,7 +629,8 @@ class Photo(QWidget):
             w, h = self.width(), self.height()
             if self.angle % 180:
                 h, w = w, h
-            scale = self.factor * min(w / self.image.width(), h / self.image.height())
+            x, y = w / self.image.width(), h / self.image.height()
+            scale = self.factor * {"original": 1, "width": x, "height": y, "fit": min(x, y)}[self.fit]
             p.scale(scale, scale)
             p.drawImage(QPointF(-self.image.width() / 2, -self.image.height() / 2), self.image)
         else:

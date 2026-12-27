@@ -88,6 +88,10 @@ def main():
             "docs/sources.png",
             "docs/local-workbench.png",
             "docs/preferences.png",
+            "docs/update.png",
+            "docs/about.png",
+            "docs/layout-filmstrip.png",
+            "docs/layout-custom.png",
             "requirements.txt",
             "main.py",
             "scripts/__init__.py",
@@ -103,6 +107,7 @@ def main():
             for path in sorted((ROOT / folder).rglob("*")):
                 if path.is_file() and "__pycache__" not in path.parts:
                     package.write(path, path.relative_to(ROOT))
+        package.writestr("program-files.txt", "\n".join(sorted(package.namelist())) + "\n")
     with zipfile.ZipFile(target) as archive:
         if archive.testzip():
             raise ValueError("Broken Windows package")

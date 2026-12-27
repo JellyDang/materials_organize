@@ -4,6 +4,7 @@ from PySide6.QtCore import QRectF, QSettings, Qt
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QSlider, QVBoxLayout
 
+from .updates import VERSION
 from .widgets import INK, SOFT, box, button, label, line
 
 
@@ -122,15 +123,15 @@ class Options(QDialog):
         layout.addWidget(info)
         layout.addWidget(line())
         bottom, b = box()
+        b.addWidget(button("关于", lambda: parent.about(self)))
+        b.addWidget(button("检查更新 · v" + VERSION, parent.updater.show_updates, style="link"))
         b.addStretch()
         b.addWidget(button("取消", self.reject))
         b.addWidget(button("保存设置", self.accept, style="primary"))
         layout.addWidget(bottom)
 
     def update_usage(self):
-        self.usage.setText(
-            "缓存不可用" if self.disk.error else f"已使用 {self.disk.usage / 1024**2:.2f} MB"
-        )
+        self.usage.setText("缓存不可用" if self.disk.error else f"已使用 {self.disk.usage / 1024**2:.2f} MB")
 
     def clear(self):
         self.disk.configure(self.opts.disk, clear=True)

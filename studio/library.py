@@ -128,12 +128,17 @@ class Library:
         self.source, self.store = source, store
         self.local = getattr(source, "local", False) is True
         self.pinned = set()
+        self.covers = {}
         self.history = []
         self._paths = None
         self.pending = []
         if store:
             self.pending = store.reconcile(items)
-            self.pinned = set(store.prefs().get("pinned", [])) & set(self.albums)
+            prefs = store.prefs()
+            covers = prefs.get("covers")
+            if isinstance(covers, dict):
+                self.covers = {p: k for p, k in covers.items() if isinstance(k, str) and k in self.items}
+            self.pinned = set(prefs.get("pinned", [])) & set(self.albums)
             self.albums.sort(key=lambda p: p not in self.pinned)
             ids = dict(
                 store.query(

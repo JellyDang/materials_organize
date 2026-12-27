@@ -19,7 +19,8 @@ iconutil -c icns build/Album.iconset -o build/Album.icns
   --collect-submodules av --collect-all pillow_heif --exclude-module numpy main.py
 
 app="dist/素材整理助手.app"
-plutil -replace CFBundleShortVersionString -string "0.2.0" "$app/Contents/Info.plist"
+version=$(.venv/bin/python -c 'from studio.updates import VERSION; print(VERSION)')
+plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/素材整理助手" --self-test

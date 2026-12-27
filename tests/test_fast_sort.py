@@ -13,6 +13,7 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from studio.layouts import PRESETS
 from studio.library import DEMO, Library, Store, demo_library
 from studio.preview import VideoBuffer
 from studio.window import Window
@@ -87,6 +88,21 @@ class FastSortTests(unittest.TestCase):
             pool.shutdown(wait=True)
         self.w.deleteLater()
         QTest.qWait(5)
+
+    def test_switch_layouts_with_pending_phone_writes(self):
+        w = self.w
+        w.assign(self.a)
+        w.apply_layout(PRESETS["底部胶片"])
+        self.wait(lambda: w.ready)
+        w.assign(self.b)
+        w.apply_layout(PRESETS["多列网格"])
+        self.assertEqual(w.key, "p3")
+        self.assertEqual(len(w.moves), 2)
+        self.src.release.set()
+        self.wait(lambda: not w.moves)
+        self.assertEqual(self.src.calls, [("p0", self.a), ("p2", self.b)])
+        self.assertEqual(w.spec, PRESETS["多列网格"])
+        self.assertEqual(len(w.lib.history), 2)
 
     def test_video_then_photo_while_first_move_waits(self):
         w = self.w

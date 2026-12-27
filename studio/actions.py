@@ -1,6 +1,7 @@
 """Interactions for the three-panel desktop organizer."""
 
 from bisect import insort_right
+from dataclasses import replace
 from uuid import uuid4
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRect, QSize, Qt
@@ -8,18 +9,29 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import QLabel, QMenu, QMessageBox
 
+from .about import AboutDialog
 from .options import Options
 from .widgets import icon
 
 
 class DesktopActions:
+    def about(self, parent=None):
+        dialog = AboutDialog(parent or self)
+        check_updates = dialog.exec() == dialog.DialogCode.Accepted
+        dialog.deleteLater()
+        if check_updates:
+            self.updater.show_updates()
+
     def settings(self):
         if self.busy:
             return
         dialog = Options(self)
         if dialog.exec():
             self.apply_playback()
-            self.layout_widths()
+            if dialog.reset_widths and self.scope:
+                self.apply_layout(replace(self.spec, aw=0, mw=0, ah=0, mh=0))
+            else:
+                self.layout_widths()
             if not self.opts.preload:
                 self.wanted = {self.key}
         dialog.deleteLater()
@@ -64,27 +76,8 @@ class DesktopActions:
         self.player.setPlaybackRate(self.opts.rate)
         self.opts.save()
 
-    def layout_widths(self):
-        if self.focused:
-            return
-        w = self.width() - 2 * self.split.handleWidth()
-        left = self.opts.left or min(296, max(174, int(w * 0.194)))
-        right = self.opts.right or min(272, max(158, int(w * 0.178)))
-        if w - left - right < 384:
-            # Restore both preferred widths when the window is enlarged.
-            available = max(0, w - 384 - 174 - 158)
-            ratio = max(0, left - 174) / max(1, left + right - 174 - 158)
-            left = 174 + int(ratio * available)
-            right = 158 + available - int(ratio * available)
-        self.split.setSizes([left, max(384, w - left - right), right])
-
-    def store_widths(self):
-        if not self.focused:
-            self.opts.left, _, self.opts.right = self.split.sizes()
-            self.save_audio.start(250)
-
     def album_menu(self, path, pos):
-        if self.busy or not self.lib:
+        if self.editing or self.busy or not self.lib:
             return
         if self.moves:
             self.note("同步完成后可查看图集内容")
@@ -94,12 +87,24 @@ class DesktopActions:
         see = menu.addAction(icon("folder"), "查看图集内容")
         pinned = path in self.lib.pinned
         pin = menu.addAction(icon("pin"), "取消置顶" if pinned else "置顶图集")
+        cover = menu.addAction("将当前素材设为封面")
+        cover.setEnabled(self.browsing == path and bool(self.key))
+        auto = menu.addAction("恢复自动封面")
+        auto.setEnabled(path in lib.covers)
         choice = menu.exec(pos)
         menu.deleteLater()
         if self.lib is not lib or path not in lib.albums or self.busy:
             return
         if choice == see:
             self.browse(path)
+        elif choice in (cover, auto):
+            if choice == cover:
+                lib.covers[path] = self.key
+            else:
+                lib.covers.pop(path, None)
+            self.albums()
+            self.save()
+            self.note("已更新图集封面，仅在此电脑生效")
         elif choice == pin:
             self.lib.pin(path)
             self.ordered(path)
@@ -138,14 +143,16 @@ class DesktopActions:
         on = self.rail.multi
         self.multi_btn.setText("取消" if on else "多选")
         self.multi_btn.setChecked(on)
-        self.batch_bar.setVisible(on)
+        self.batch_bar.setVisible(on and not self.editing)
+        self.batch_hint.setVisible(on and not self.rail.isVisible() and not self.editing)
+        self.batch_hint.setText(f"已选 {len(self.rail.marked):,} 项")
         self.selection_count.setText(f"已选 {len(self.rail.marked):,}")
         self.pick_all.setText("清空" if self.queue and len(self.rail.marked) == len(self.queue) else "全选")
         self.rail.viewport().update()
         if self.moves:
             self.note("正在移动文件，可继续单条分类")
         elif on:
-            self.note("勾选右侧素材，再点击左侧图集批量移动。按 Esc 取消多选。")
+            self.note("勾选待分类素材，再点击图集批量移动。按 Esc 取消多选。")
         elif not self.browsing and not self.blocked:
             self.note("右键查看图集，拖动调整顺序，单击图集移动当前素材")
 
@@ -187,7 +194,11 @@ class DesktopActions:
         self.select(key)
 
     def escape(self):
-        if self.focused:
+        if self.editing:
+            self.finish_edit(False)
+        elif self.full_active:
+            self.immersive()
+        elif self.focused:
             self.focus()
         elif self.rail.multi:
             self.multi(False)
@@ -195,7 +206,7 @@ class DesktopActions:
             self.browse()
 
     def animate_move(self, path, moved):
-        if not self.opts.animation or self.focused:
+        if not self.opts.animation or self.focused or not self.alist.isVisible():
             return
         row = next((i for i, a in enumerate(self.alist.rows.values) if a[0] == path), None)
         if row is None:
@@ -225,7 +236,7 @@ class DesktopActions:
         else:
             card.setPixmap(icon("video" if moved.video else "image", "#ffffff").pixmap(48, 48))
         start = self.stage.mapTo(self.work, self.stage.rect().center())
-        end = self.alist.viewport().mapTo(self.work, QPoint(39, rect.center().y()))
+        end = self.alist.viewport().mapTo(self.work, rect.center())
         anim = QPropertyAnimation(card, b"geometry", card)
         anim.setStartValue(QRect(start - QPoint(48, 48), QSize(96, 96)))
         anim.setEndValue(QRect(end - QPoint(24, 24), QSize(48, 48)))
@@ -238,7 +249,7 @@ class DesktopActions:
         anim.start()
 
     def assign(self, path):
-        if not self.lib or self.busy:
+        if not self.lib or self.busy or self.editing:
             return
         if self.browsing:
             self.browse(path)
@@ -253,7 +264,7 @@ class DesktopActions:
                 return
             items = [m for m in self.queue if m.key in self.rail.marked]
             if not items:
-                self.note("先在右侧勾选待移动的素材")
+                self.note("先在待分类区勾选待移动的素材")
                 return
             if self.lib.source and (len(items) > 1 or items[0].key != self.key or not self.ready):
                 reply = QMessageBox.question(
@@ -283,6 +294,7 @@ class DesktopActions:
         return "当前列表已整理完毕"
 
     def update_progress(self):
+        self.update_footer()
         syncing = bool(self.moves)
         for button in (self.manage_btn, self.refresh_btn, self.multi_btn, self.home_btn):
             button.setEnabled(not syncing)

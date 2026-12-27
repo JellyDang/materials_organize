@@ -7,7 +7,9 @@ from PySide6.QtCore import QLockFile, QStandardPaths, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from studio.layouts import PRESETS
 from studio.library import DEMO
+from studio.updates import VERSION, GitHub, UpdateError
 from studio.widgets import FONT
 from studio.window import Window
 
@@ -26,13 +28,18 @@ def self_test(app, window):
         if window.busy or window.moves or (step != 4 and not window.ready):
             return
         if step == 0 and window.key == "p0":
+            window.apply_layout(PRESETS["多列网格"])
             window.assign(window.lib.albums[0])
         elif step == 1 and window.key == "v1" and window.player.position() > 0:
+            window.apply_layout(PRESETS["底部胶片"])
             window.revert()
         elif step == 2 and window.key == "p0" and not window.lib.history:
             window.home()
             window.open_folder(root)
         elif step == 3 and window.lib.local:
+            if window.spec != PRESETS["经典三栏"]:
+                app.exit(4)
+                return
             album = window.lib.create("新图集")
             window.lib.albums.append(album)
             window.save()
@@ -53,13 +60,23 @@ def self_test(app, window):
 
 
 def main():
+    if "--check-updates" in sys.argv:
+        try:
+            result = GitHub().check()
+        except (UpdateError, OSError) as error:
+            print(str(error) if isinstance(error, UpdateError) else "网络请求中断，请稍后再试。")
+            return 1
+        print(f"当前 v{VERSION}，" + (f"发现 v{result.version}" if result else "暂无更高版本。"))
+        return 0
     app = QApplication(sys.argv)
     app.setApplicationName("MaterialsOrganize")
-    app.setApplicationVersion("0.2.0")
+    app.setApplicationVersion(VERSION)
     app.setApplicationDisplayName("素材整理助手")
     app.setFont(QFont(FONT))
     testing = "--self-test" in sys.argv
     if testing:
+        if "--expect-version" in sys.argv and sys.argv[-1] != VERSION:
+            return 5
         with tempfile.TemporaryDirectory() as directory:
             return run(app, Path(directory), testing=True)
     root = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
@@ -85,6 +102,8 @@ def run_window(app, root, testing):
     window.show()
     if testing:
         self_test(app, window)
+    elif "--demo" not in sys.argv:
+        QTimer.singleShot(3500, window, window.updater.automatic)
     result = app.exec()
     if testing:
         window.close()
